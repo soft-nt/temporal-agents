@@ -2,6 +2,8 @@
 
 A local TypeScript app that researches a topic using Copilot agents, parallel reviews, and a human decision with Temporal and your machine's Copilot credentials.
 
+**Proof of concept:** This project is an experimental demonstration, not production-ready software. It is intended for local development and evaluation, not sensitive data or production use.
+
 ## Start the app
 
 Requires Node.js 20.19+ or 22.12+ and a GitHub account with Copilot access. Sign in with `copilot` first if you aren't already signed in.
