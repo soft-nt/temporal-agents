@@ -37,17 +37,22 @@ function temporalTimelineUrl(workflowId: string, runId: string): string {
 }
 
 async function withTemporal<T>(run: (client: Client) => Promise<T>): Promise<T> {
-  const connection = await Connection.connect({ address: temporalAddress, connectTimeout: "5s" });
-  try {
-    return await run(new Client({ connection }));
-  } finally {
-    await connection.close();
+  if (!temporalClientPromise) {
+    temporalClientPromise = Connection.connect({ address: temporalAddress, connectTimeout: "5s" })
+      .then((connection) => ({ connection, client: new Client({ connection }) }))
+      .catch((error) => {
+        temporalClientPromise = undefined;
+        throw error;
+      });
   }
+  return run((await temporalClientPromise).client);
 }
 
 function workflowHandle(client: Client, id: string) {
   return client.workflow.getHandle<typeof agentFlowWorkflow>(id);
 }
+
+let temporalClientPromise: Promise<{ connection: Connection; client: Client }> | undefined;
 
 app.use((req, res, next) => {
   if (req.headers.host !== `127.0.0.1:${port}`) {
@@ -282,5 +287,10 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(imageCleanupTimer);
     closeDevReload();
     server.close();
+    if (temporalClientPromise) {
+      void temporalClientPromise
+        .then(({ connection }) => connection.close())
+        .catch(() => {});
+    }
   });
 }

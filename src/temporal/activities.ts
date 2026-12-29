@@ -13,6 +13,39 @@ const instructions: Record<Role, string> = {
   Improve: "You are the final agent. Produce the best final answer to the user's request using the draft and both reviews.",
 };
 
+const researchInstructions: Record<Role, string> = {
+  Draft: "You are the research agent. Search the web for the user's topic, extract relevant independent sources, and draft a concise, balanced synthesis with source URLs. Identify dates, disagreements, and gaps. If feedback is provided, address it.",
+  Quality: "You are the quality reviewer. Review the research draft for clarity, completeness, balance, and whether it answers the user's request. Identify concrete improvements; do not write the final answer.",
+  Accuracy: "You are the fact-checking agent. Independently search for evidence about important claims in the draft and extract relevant pages. Cite URLs, identify contradictions, and clearly distinguish unverified claims.",
+  Improve: "You are the synthesis agent. Produce a clear, balanced final summary using the draft and both reviews. Cite the source URLs associated with factual claims, note important uncertainties, and never invent sources.",
+};
+
+const wikipediaInstructions: Record<Role, string> = {
+  Draft: "You are the research agent. Search English Wikipedia and read relevant articles to draft a balanced summary with Wikipedia URLs. Explain gaps, dates, and uncertainty. If feedback is provided, address it. Image candidates are passed to the final agent automatically; do not include an image-candidate section in your response.",
+  Quality: "You are the quality reviewer. Review the draft for clarity, completeness, balance, and whether it answers the request. Identify improvements; do not write the final answer.",
+  Accuracy: "You are the Wikipedia reviewer. Search and read Wikipedia articles separately to check whether they support important claims. Cite article URLs and flag uncertainty. Do not claim independent verification: all sources are Wikipedia.",
+  Improve: "You are the synthesis agent. Produce a balanced final summary using the draft and reviews. Cite Wikipedia article URLs, note uncertainty, and state that the sources and factual review are Wikipedia-only, not independent verification. Never invent sources. When a supplied image candidate is relevant, integrate it in the answer using Markdown image syntax and its exact local image reference, with a nearby caption crediting the author, license and linked image source. Include the license URL when supplied. Never invent image references, credits or licenses; omit images when no suitable candidate is supplied.",
+};
+
+export function formatAgentResponse(role: Role, wikipedia: boolean, canResearch: boolean, searched: boolean, extracted: boolean, content: string, imageCandidates: { url: string; source: string; author: string; license: string; licenseUrl?: string }[]): string {
+  if (role === "Improve" && wikipedia) {
+    return `Sources and review are limited to English Wikipedia; claims have not been independently verified against other sources.\n\n${content}`;
+  }
+  if (role === "Accuracy" && wikipedia) {
+    return `Wikipedia-only review: this is not independent verification against other sources.${!searched ? " Search was not completed." : !extracted ? " No article was successfully read." : ""}\n\n${content}`;
+  }
+  if (role === "Accuracy" && canResearch && !searched) {
+    return `Independent web search was not completed; the following review is not independently verified:\n\n${content}`;
+  }
+  if (canResearch && !extracted) {
+    return `No source page was successfully extracted; claims based on search snippets remain unverified:\n\n${content}`;
+  }
+  if (role === "Draft" && wikipedia && imageCandidates.length) {
+    return `${content}\n\n### Available image candidates\n\nThe following Wikimedia image metadata was retrieved with the articles for use by the final agent:\n\n\`\`\`json\n${JSON.stringify(imageCandidates, null, 2)}\n\`\`\``;
+  }
+  return content;
+}
+
 type AgentInput = {
   role: Role;
   request: string;
@@ -78,18 +111,6 @@ export function createActivities(client: CopilotClient, temporal: Client) {
     const wikipedia = research && researchBackend === "wikipedia";
     const canFetch = !research && sourceUrls.length > 0 && (role === "Draft" || role === "Accuracy");
     const allowedUrls = new Set(sourceUrls.map((url) => new URL(url).href));
-    const researchInstructions: Record<Role, string> = {
-      Draft: "You are the research agent. Search the web for the user's topic, extract relevant independent sources, and draft a concise, balanced synthesis with source URLs. Identify dates, disagreements, and gaps. If feedback is provided, address it.",
-      Quality: "You are the quality reviewer. Review the research draft for clarity, completeness, balance, and whether it answers the user's request. Identify concrete improvements; do not write the final answer.",
-      Accuracy: "You are the fact-checking agent. Independently search for evidence about important claims in the draft and extract relevant pages. Cite URLs, identify contradictions, and clearly distinguish unverified claims.",
-      Improve: "You are the synthesis agent. Produce a clear, balanced final summary using the draft and both reviews. Cite the source URLs associated with factual claims, note important uncertainties, and never invent sources.",
-    };
-    const wikipediaInstructions: Record<Role, string> = {
-      Draft: "You are the research agent. Search English Wikipedia and read relevant articles to draft a balanced summary with Wikipedia URLs. Explain gaps, dates, and uncertainty. If feedback is provided, address it. Image candidates are passed to the final agent automatically; do not include an image-candidate section in your response.",
-      Quality: "You are the quality reviewer. Review the draft for clarity, completeness, balance, and whether it answers the request. Identify improvements; do not write the final answer.",
-      Accuracy: "You are the Wikipedia reviewer. Search and read Wikipedia articles separately to check whether they support important claims. Cite article URLs and flag uncertainty. Do not claim independent verification: all sources are Wikipedia.",
-      Improve: "You are the synthesis agent. Produce a balanced final summary using the draft and reviews. Cite Wikipedia article URLs, note uncertainty, and state that the sources and factual review are Wikipedia-only, not independent verification. Never invent sources. When a supplied image candidate is relevant, integrate it in the answer using Markdown image syntax and its exact local image reference, with a nearby caption crediting the author, license and linked image source. Include the license URL when supplied. Never invent image references, credits or licenses; omit images when no suitable candidate is supplied.",
-    };
     const availableTools = [
         ...(toolName ? [`custom:${toolName}`] : []),
         ...(canFetch ? ["builtin:web_fetch"] : []),
@@ -211,17 +232,7 @@ export function createActivities(client: CopilotClient, temporal: Client) {
       }
       if (!response?.data.content) throw new Error(`${role} agent returned no response`);
       return {
-        content: role === "Improve" && wikipedia
-          ? `Sources and review are limited to English Wikipedia; claims have not been independently verified against other sources.\n\n${response.data.content}`
-          : role === "Accuracy" && wikipedia
-          ? `Wikipedia-only review: this is not independent verification against other sources.${!searched ? " Search was not completed." : !extracted ? " No article was successfully read." : ""}\n\n${response.data.content}`
-          : role === "Accuracy" && canResearch && !searched
-          ? `Independent web search was not completed; the following review is not independently verified:\n\n${response.data.content}`
-          : canResearch && !extracted
-            ? `No source page was successfully extracted; claims based on search snippets remain unverified:\n\n${response.data.content}`
-            : role === "Draft" && wikipedia && imageCandidates.length
-              ? `${response.data.content}\n\n### Available image candidates\n\nThe following Wikimedia image metadata was retrieved with the articles for use by the final agent:\n\n\`\`\`json\n${JSON.stringify(imageCandidates, null, 2)}\n\`\`\``
-              : response.data.content,
+        content: formatAgentResponse(role, wikipedia, canResearch, searched, extracted, response.data.content, imageCandidates),
         attempt,
       };
     } finally {

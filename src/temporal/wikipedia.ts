@@ -90,7 +90,6 @@ export function createWikipediaTools() {
         if (readTitles.has(key) || readTitles.size >= 2) {
           throw new Error("Wikipedia article read limit reached. Use the available articles and report any gaps.");
         }
-        readTitles.add(key);
         const data = await request({
           prop: "extracts|info|pageimages", explaintext: "1", inprop: "url", piprop: "name", pilicense: "free",
           redirects: "1", titles: title.trim(),
@@ -129,6 +128,7 @@ export function createWikipediaTools() {
           }
         }
         const result = JSON.stringify({ title: page.title, url: page.fullurl, ...(image ? { image } : {}), text, truncated: page.extract.length > text.length });
+        readTitles.add(key);
         readResults.set(key, result);
         return result;
       }),

@@ -2,7 +2,7 @@ import { condition, defineQuery, defineSignal, defineUpdate, patched, proxyActiv
 import type { Activities } from "./activities.js";
 import type { AgentPrompt, FakeToolRequest, FlowState, HumanDecision, ResearchProgress } from "./types.js";
 import type * as fakeTools from "./fake-tools.js";
-import { toolTaskQueue } from "./workflow-config.js";
+import { toolTaskQueue } from "./config.js";
 
 const activities = proxyActivities<Activities>({
   startToCloseTimeout: "130 seconds",
@@ -28,6 +28,15 @@ export async function agentFlowWorkflow(request: string, simulateFailure = false
   const wikipediaResearchEnabled = research && patched("wikipedia-research-v1");
   const roundHistoryEnabled = patched("round-history-v1");
   const promptHistoryEnabled = patched("agent-prompt-history-v1");
+  const activityContext = (round: number, step: 0 | 1 | 2 | 4) => ({
+    ...(fakeToolsEnabled && !research ? { toolRound: round } : {}),
+    ...(sourceUrls.length && (step === 0 || step === 2 || step === 4) ? { sourceUrls } : {}),
+    ...(research ? { research } : {}),
+    ...(wikipediaResearchEnabled ? { researchBackend: "wikipedia" as const } : {}),
+    ...(researchProgressEnabled && (step === 0 || step === 2)
+      ? { progressRound: round, progressStep: step } : {}),
+    ...(promptHistoryEnabled ? { promptRound: round, promptStep: step } : {}),
+  });
   const state: FlowState = {
     round: 1,
     ...(roundHistoryEnabled ? { rounds: [{ round: 1, type: "request" as const, text: request }] } : {}),
@@ -87,14 +96,16 @@ export async function agentFlowWorkflow(request: string, simulateFailure = false
       const call: NonNullable<FlowState["steps"][number]["tools"]>[number] = {
         id: `${input.parentActivityId}:${input.toolCallId}`, name: input.name, status: "running",
       };
-      (state.steps[index].tools ??= []).push(call);
+      const tools = state.steps[index].tools ??= [];
+      if (!tools.some((existing) => existing.id === call.id)) tools.push(call);
+      const recordedCall = tools.find((existing) => existing.id === call.id) ?? call;
       try {
         const args = { query: input.query, parentActivityId: input.parentActivityId, toolCallId: input.toolCallId };
         const result = await toolActivities[input.name](args);
-        call.status = "completed";
+        recordedCall.status = "completed";
         return result;
       } catch (error) {
-        call.status = "failed";
+        recordedCall.status = "failed";
         throw error;
       }
     });
@@ -114,23 +125,14 @@ export async function agentFlowWorkflow(request: string, simulateFailure = false
   let previous: { draft: string; quality: string; accuracy: string; feedback: string } | undefined;
   while (true) {
     const draft = await step(0, () => (namedActivities ? activities.draftAgent : activities.runAgent)({
-      role: "Draft", request, ...previous, ...(fakeToolsEnabled && !research ? { toolRound: state.round } : {}),
-      ...(sourceUrls.length ? { sourceUrls } : {}),
-      ...(research ? { research } : {}),
-      ...(wikipediaResearchEnabled ? { researchBackend: "wikipedia" as const } : {}),
-      ...(researchProgressEnabled ? { progressRound: state.round, progressStep: 0 as const } : {}),
-      ...(promptHistoryEnabled ? { promptRound: state.round, promptStep: 0 as const } : {}),
+      role: "Draft", request, ...previous, ...activityContext(state.round, 0),
     }));
     const [quality, accuracy] = await Promise.all([
       step(1, () => simulateFailure && state.round === 1
-        ? (namedActivities ? retryingReview.qualityAgent : retryingReview.runAgent)({ role: "Quality", request, draft, simulateFailure: true, ...(fakeToolsEnabled && !research ? { toolRound: state.round } : {}), ...(research ? { research } : {}), ...(wikipediaResearchEnabled ? { researchBackend: "wikipedia" as const } : {}), ...(promptHistoryEnabled ? { promptRound: state.round, promptStep: 1 as const } : {}) })
-        : (namedActivities ? activities.qualityAgent : activities.runAgent)({ role: "Quality", request, draft, ...(fakeToolsEnabled && !research ? { toolRound: state.round } : {}), ...(research ? { research } : {}), ...(wikipediaResearchEnabled ? { researchBackend: "wikipedia" as const } : {}), ...(promptHistoryEnabled ? { promptRound: state.round, promptStep: 1 as const } : {}) })),
+        ? (namedActivities ? retryingReview.qualityAgent : retryingReview.runAgent)({ role: "Quality", request, draft, simulateFailure: true, ...activityContext(state.round, 1) })
+        : (namedActivities ? activities.qualityAgent : activities.runAgent)({ role: "Quality", request, draft, ...activityContext(state.round, 1) })),
       step(2, () => (namedActivities ? activities.factualAgent : activities.runAgent)({
-        role: "Accuracy", request, draft, ...(sourceUrls.length ? { sourceUrls } : {}),
-        ...(research ? { research } : {}),
-        ...(wikipediaResearchEnabled ? { researchBackend: "wikipedia" as const } : {}),
-        ...(researchProgressEnabled ? { progressRound: state.round, progressStep: 2 as const } : {}),
-        ...(promptHistoryEnabled ? { promptRound: state.round, promptStep: 2 as const } : {}),
+        role: "Accuracy", request, draft, ...activityContext(state.round, 2),
       })),
     ]);
     state.steps[3].status = "waiting";
@@ -140,10 +142,7 @@ export async function agentFlowWorkflow(request: string, simulateFailure = false
     state.steps[3] = { status: "completed", output: selected.action === "approve" ? "Approved" : `Revision requested: ${selected.feedback}` };
     if (selected.action === "approve") {
       await step(4, () => (namedActivities ? activities.finalAgent : activities.runAgent)({
-        role: "Improve", request, draft, quality, accuracy, ...(sourceUrls.length ? { sourceUrls } : {}),
-        ...(research ? { research } : {}),
-        ...(wikipediaResearchEnabled ? { researchBackend: "wikipedia" as const } : {}),
-        ...(promptHistoryEnabled ? { promptRound: state.round, promptStep: 4 as const } : {}),
+        role: "Improve", request, draft, quality, accuracy, ...activityContext(state.round, 4),
       }));
       return state;
     }

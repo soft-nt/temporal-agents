@@ -1,8 +1,6 @@
 import { createFlowMap } from "./flow-map.js";
+import { renderOutput, setContent, setText } from "./browser-dom.js";
 import type { FlowState, HumanDecision } from "./temporal/types.js";
-
-declare const marked: { parse(text: string, options: { breaks: boolean }): string };
-declare const DOMPurify: { sanitize(html: string, options: object): DocumentFragment };
 
 const form = document.querySelector<HTMLFormElement>("#workflow-form")!;
 const input = document.querySelector<HTMLTextAreaElement>("#message")!;
@@ -46,44 +44,6 @@ let latest: FlowState | undefined;
 let submittedRound: number | undefined;
 let decisionBusy = false;
 let followed: string | undefined;
-const renderedOutputs = new WeakMap<HTMLElement, string>();
-
-function renderOutput(element: HTMLElement, text: string) {
-  if (renderedOutputs.get(element) === text) return;
-  const fragment = DOMPurify.sanitize(marked.parse(text, { breaks: true }), {
-    RETURN_DOM_FRAGMENT: true,
-    ALLOWED_TAGS: ["p", "br", "strong", "em", "del", "code", "pre", "blockquote", "ul", "ol", "li",
-      "h1", "h2", "h3", "h4", "h5", "h6", "a", "img", "hr", "table", "thead", "tbody", "tr", "th", "td"],
-    ALLOWED_ATTR: ["href", "src", "alt", "title"],
-    ALLOW_DATA_ATTR: false,
-  });
-  fragment.querySelectorAll<HTMLAnchorElement>("a[href]").forEach((link) => {
-    try {
-      const url = new URL(link.getAttribute("href")!);
-      if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("Unsupported link");
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-    } catch {
-      link.removeAttribute("href");
-    }
-  });
-  fragment.querySelectorAll<HTMLImageElement>("img").forEach((image) => {
-    try {
-      const src = image.getAttribute("src") ?? "";
-      const local = workflowId && src.startsWith(`/api/agents/${workflowId}/images/`) &&
-        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(png|jpg)$/.test(src.slice(`/api/agents/${workflowId}/images/`.length));
-      const url = new URL(src, location.origin);
-      const legacy = url.protocol === "https:" && ["upload.wikimedia.org", "thumb.wikimedia.org"].includes(url.host) && !url.username && !url.password;
-      if (!local && !legacy) throw new Error("Unsupported image");
-      image.loading = "lazy";
-      image.referrerPolicy = "no-referrer";
-    } catch {
-      image.replaceWith(document.createTextNode(image.alt));
-    }
-  });
-  element.replaceChildren(fragment);
-  renderedOutputs.set(element, text);
-}
 
 function saveRun(run?: SavedRun) {
   try {
@@ -102,10 +62,6 @@ function readRun(): SavedRun | undefined {
   } catch {
     return undefined;
   }
-}
-
-function setText(element: HTMLElement, text: string) {
-  if (element.textContent !== text) element.textContent = text;
 }
 
 function setStatus(text: string, tone: "info" | "error" = "info") {
@@ -253,11 +209,6 @@ function describeStop(step: Step, index: number): (string | Node)[] {
   return [stopNotes[index]];
 }
 
-function setContent(element: HTMLElement, content: (string | Node)[]) {
-  const text = content.map((part) => typeof part === "string" ? part : part.textContent).join("");
-  if (element.textContent !== text) element.replaceChildren(...content);
-}
-
 function describeProgress({ round, steps }: FlowState) {
   const running = steps.map((step) => step.status === "running");
   if (running[0]) return round > 1 ? "Research is revising the draft with your notes." : "Research is working on the draft.";
@@ -352,7 +303,7 @@ function updateFlow(state: FlowState) {
       }
       activityDetails.hidden = !step.tools?.length;
     }
-    renderOutput(chapter.querySelector<HTMLElement>(".step-output")!, step.output ?? "");
+    renderOutput(chapter.querySelector<HTMLElement>(".step-output")!, step.output ?? "", workflowId);
   });
   flowMap.update(state);
   // Open the step that matters when the run moves on, without overriding what the reader picked in between.

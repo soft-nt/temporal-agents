@@ -4,4 +4,4 @@ if (!Number.isInteger(temporalPort) || temporalPort < 1 || temporalPort > 65535)
 }
 export const temporalAddress = `127.0.0.1:${temporalPort}`;
 export const taskQueue = "copilot-agent-flow-v4";
-export { toolTaskQueue } from "./workflow-config.js";
+export const toolTaskQueue = "copilot-agent-fake-tools-v1";
