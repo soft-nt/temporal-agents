@@ -227,6 +227,7 @@ summary { cursor: pointer; }
 .chapter[data-retrying="true"] .step-status { color: var(--amber); }
 .chapter-intro, .activity-status { font-family: var(--serif); font-size: 1.375rem; line-height: 1.5; text-wrap: pretty; overflow-wrap: anywhere; }
 .chapter-intro { color: var(--muted); }
+.chapter-body img { display: block; max-width: 100%; height: auto; margin-block: 1rem; }
 .retry-note { margin-bottom: 14px; color: var(--amber); font-weight: 650; }
 .activity-details { margin-bottom: 30px; border-block: 1px solid var(--rule); }
 .activity-status:not([hidden]) + .activity-details { margin-top: 20px; }

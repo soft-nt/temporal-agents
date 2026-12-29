@@ -9,6 +9,7 @@ import type { agentFlowWorkflow } from "./temporal/workflows.js";
 import type { FlowState, HumanDecision } from "./temporal/types.js";
 import { taskQueue, temporalAddress } from "./temporal/config.js";
 import { createSummaryPdf } from "./pdf.js";
+import { cleanupImageStores, readStoredImage, validWorkflowId } from "./image-store.js";
 
 const port = Number(process.env.PORT ?? 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -28,7 +29,6 @@ if (!["http:", "https:"].includes(temporalUiBase.protocol) ||
 }
 const app = express();
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const validWorkflowId = (id: string) => /^copilot-v4-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
 
 function temporalTimelineUrl(workflowId: string, runId: string): string {
   const url = new URL(temporalUiBase);
@@ -59,7 +59,7 @@ app.use((req, res, next) => {
     return;
   }
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'");
+  res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' https://upload.wikimedia.org https://thumb.wikimedia.org");
   next();
 });
 app.use(express.json({ limit: "100kb" }));
@@ -143,6 +143,19 @@ app.get("/api/agents/:id", async (req, res) => {
   }
 });
 
+app.get("/api/agents/:id/images/:imageId", async (req, res) => {
+  if (!validWorkflowId(req.params.id)) {
+    res.sendStatus(404);
+    return;
+  }
+  try {
+    const image = await readStoredImage(req.params.id, req.params.imageId);
+    res.set({ "Content-Type": req.params.imageId.endsWith(".png") ? "image/png" : "image/jpeg", "Cache-Control": "no-store" }).send(image);
+  } catch {
+    res.sendStatus(404);
+  }
+});
+
 app.get("/api/agents/:id/pdf", async (req, res) => {
   if (!validWorkflowId(req.params.id)) {
     res.sendStatus(404);
@@ -159,7 +172,7 @@ app.get("/api/agents/:id/pdf", async (req, res) => {
       res.status(409).json({ error: "The final answer is not available yet." });
       return;
     }
-    const pdf = await createSummaryPdf(output);
+    const pdf = await createSummaryPdf(output, req.params.id);
     res.set({ "Content-Type": "application/pdf", "Content-Disposition": 'attachment; filename="research-summary.pdf"', "Cache-Control": "no-store" }).send(pdf);
   } catch (error) {
     if (error instanceof WorkflowNotFoundError) {
@@ -241,8 +254,32 @@ app.use(express.static(resolve(root, "public")));
 app.use("/assets", express.static(resolve(root, "dist")));
 
 const server = app.listen(port, "127.0.0.1", () => console.log(`Agent flow ready at ${origin}`));
+let cleaningImages = false;
+async function cleanupImages() {
+  if (cleaningImages) return;
+  cleaningImages = true;
+  try {
+    await withTemporal((temporal) => cleanupImageStores(async (id) => {
+      try {
+        await temporal.connection.withDeadline(Date.now() + 3000, () => workflowHandle(temporal, id).describe());
+        return true;
+      } catch (error) {
+        if (error instanceof WorkflowNotFoundError) return false;
+        throw error;
+      }
+    }));
+  } catch (error) {
+    console.error("Could not check image-store history; retained images:", error);
+  } finally {
+    cleaningImages = false;
+  }
+}
+void cleanupImages();
+const imageCleanupTimer = setInterval(() => void cleanupImages(), 30 * 60 * 1000);
+imageCleanupTimer.unref();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
+    clearInterval(imageCleanupTimer);
     closeDevReload();
     server.close();
   });

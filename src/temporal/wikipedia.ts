@@ -1,7 +1,12 @@
 import { defineTool } from "@microsoft/copilot-sdk";
+import { decodeHTML } from "entities";
 
-type WikiPage = { title: string; extract?: string; fullurl?: string; missing?: boolean };
+type WikiPage = {
+  title: string; extract?: string; fullurl?: string; missing?: boolean; pageimage?: string;
+  imageinfo?: { thumburl?: string; descriptionurl?: string; extmetadata?: Record<string, { value?: string }> }[];
+};
 type WikiResponse = { error?: { info?: string }; query?: { search?: { title: string }[]; pages?: WikiPage[] } };
+type WikiImage = { url: string; source: string; author: string; license: string; licenseUrl?: string };
 
 export function createWikipediaTools() {
   let queue: Promise<void> = Promise.resolve();
@@ -24,7 +29,7 @@ export function createWikipediaTools() {
     return operation;
   }
 
-  return () => {
+  return (prepareImage?: (image: WikiImage) => Promise<WikiImage | undefined>) => {
     let sessionQueue: Promise<void> = Promise.resolve();
     let searchAttempts = 0;
     const foundTitles = new Set<string>();
@@ -67,7 +72,7 @@ export function createWikipediaTools() {
       }),
     });
     const read = defineTool<{ title: string }>("wikipedia_read", {
-      description: "Read the text and canonical URL of an English Wikipedia article by title.",
+      description: "Read an English Wikipedia article, its URL, and an optional attributed image candidate.",
       parameters: {
         type: "object",
         properties: { title: { type: "string", description: "Article title returned by Wikipedia search" } },
@@ -87,12 +92,43 @@ export function createWikipediaTools() {
         }
         readTitles.add(key);
         const data = await request({
-          prop: "extracts|info", explaintext: "1", inprop: "url", redirects: "1", titles: title.trim(),
+          prop: "extracts|info|pageimages", explaintext: "1", inprop: "url", piprop: "name", pilicense: "free",
+          redirects: "1", titles: title.trim(),
         });
         const page = data.query?.pages?.[0];
         if (!page || page.missing || !page.extract?.trim() || !page.fullurl) throw new Error("Wikipedia article has no readable text");
         const text = page.extract.slice(0, 24000);
-        const result = JSON.stringify({ title: page.title, url: page.fullurl, text, truncated: page.extract.length > text.length });
+        let image: WikiImage | undefined;
+        if (page.pageimage) {
+          try {
+            const data = await request({
+              prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: "900", titles: `File:${page.pageimage}`,
+            });
+            const info = data.query?.pages?.[0]?.imageinfo?.[0];
+            const plain = (value?: string) => decodeHTML((value ?? "").replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 1000);
+            const author = plain(info?.extmetadata?.Artist?.value);
+            const license = plain(info?.extmetadata?.LicenseShortName?.value);
+            const licenseUrl = info?.extmetadata?.LicenseUrl?.value;
+            const url = new URL(info?.thumburl ?? "");
+            const source = new URL(info?.descriptionurl ?? "");
+            if (url.protocol === "https:" && ["upload.wikimedia.org", "thumb.wikimedia.org"].includes(url.host) &&
+                source.protocol === "https:" && ["commons.wikimedia.org", "en.wikipedia.org"].includes(source.hostname) &&
+                author && license) {
+              image = { url: url.href, source: source.href, author, license,
+                ...(licenseUrl && /^https?:\/\//.test(licenseUrl) ? { licenseUrl } : {}) };
+            }
+          } catch {
+            // An unavailable image must not prevent article research.
+          }
+        }
+        if (image && prepareImage) {
+          try {
+            image = await prepareImage(image);
+          } catch {
+            image = undefined;
+          }
+        }
+        const result = JSON.stringify({ title: page.title, url: page.fullurl, ...(image ? { image } : {}), text, truncated: page.extract.length > text.length });
         readResults.set(key, result);
         return result;
       }),

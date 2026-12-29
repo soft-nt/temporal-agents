@@ -53,8 +53,8 @@ function renderOutput(element: HTMLElement, text: string) {
   const fragment = DOMPurify.sanitize(marked.parse(text, { breaks: true }), {
     RETURN_DOM_FRAGMENT: true,
     ALLOWED_TAGS: ["p", "br", "strong", "em", "del", "code", "pre", "blockquote", "ul", "ol", "li",
-      "h1", "h2", "h3", "h4", "h5", "h6", "a", "hr", "table", "thead", "tbody", "tr", "th", "td"],
-    ALLOWED_ATTR: ["href", "title"],
+      "h1", "h2", "h3", "h4", "h5", "h6", "a", "img", "hr", "table", "thead", "tbody", "tr", "th", "td"],
+    ALLOWED_ATTR: ["href", "src", "alt", "title"],
     ALLOW_DATA_ATTR: false,
   });
   fragment.querySelectorAll<HTMLAnchorElement>("a[href]").forEach((link) => {
@@ -65,6 +65,20 @@ function renderOutput(element: HTMLElement, text: string) {
       link.rel = "noopener noreferrer";
     } catch {
       link.removeAttribute("href");
+    }
+  });
+  fragment.querySelectorAll<HTMLImageElement>("img").forEach((image) => {
+    try {
+      const src = image.getAttribute("src") ?? "";
+      const local = workflowId && src.startsWith(`/api/agents/${workflowId}/images/`) &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(png|jpg)$/.test(src.slice(`/api/agents/${workflowId}/images/`.length));
+      const url = new URL(src, location.origin);
+      const legacy = url.protocol === "https:" && ["upload.wikimedia.org", "thumb.wikimedia.org"].includes(url.host) && !url.username && !url.password;
+      if (!local && !legacy) throw new Error("Unsupported image");
+      image.loading = "lazy";
+      image.referrerPolicy = "no-referrer";
+    } catch {
+      image.replaceWith(document.createTextNode(image.alt));
     }
   });
   element.replaceChildren(fragment);
