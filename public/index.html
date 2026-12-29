@@ -52,10 +52,11 @@
           <div class="flow-head">
             <h2 id="flow-heading">Ready to begin</h2>
             <p id="status" role="status" aria-live="polite">Select a step to see what it does.</p>
+            <a id="temporal-link" class="temporal-link" target="_blank" rel="noopener noreferrer" hidden>View in Temporal UI ↗</a>
           </div>
           <div id="map" class="map">
             <svg aria-hidden="true"></svg>
-            <p id="loop-label" class="loop-label"><strong id="round">Round 1</strong> <span>Revisions go back to research</span></p>
+            <p id="loop-label" class="loop-label"><strong id="round">Round 1</strong> <span id="loop-note">Revisions go back to research</span></p>
             <ol class="stops">
               <li class="stop-research">
                 <button class="stop" type="button" data-state="pending" aria-pressed="true" aria-controls="research-step">
@@ -89,6 +90,10 @@
               </li>
             </ol>
           </div>
+          <details id="round-history" class="round-history" hidden>
+            <summary>Round history <span id="round-history-count"></span></summary>
+            <ol id="round-history-list"></ol>
+          </details>
         </div>
       </section>
 
@@ -100,6 +105,7 @@
               <p class="chapter-intro">Searches Wikipedia, reads the relevant articles and writes a cited first draft. The draft appears here.</p>
               <p class="activity-status" hidden></p>
               <details class="activity-details" hidden><summary><span class="activity-summary"><span>Activity <span class="activity-count"></span></span><span class="activity-current" hidden></span></span></summary><ol class="tool-events" aria-label="Research agent activity"></ol></details>
+              <details class="prompt-details" hidden><summary>Agent prompts</summary><div class="prompt-records"></div></details>
               <div class="step-output"></div>
             </div>
           </article>
@@ -110,6 +116,7 @@
               <p class="retry-note" hidden></p>
               <p class="activity-status" hidden></p>
               <details class="activity-details" hidden><summary><span class="activity-summary"><span>Activity <span class="activity-count"></span></span><span class="activity-current" hidden></span></span></summary><ol class="tool-events" aria-label="Quality agent activity"></ol></details>
+              <details class="prompt-details" hidden><summary>Agent prompts</summary><div class="prompt-records"></div></details>
               <div class="step-output"></div>
             </div>
           </article>
@@ -119,6 +126,7 @@
               <p class="chapter-intro">Looks up the draft’s main claims again. It also relies on Wikipedia, so this is a second look, not independent verification.</p>
               <p class="activity-status" hidden></p>
               <details class="activity-details" hidden><summary><span class="activity-summary"><span>Activity <span class="activity-count"></span></span><span class="activity-current" hidden></span></span></summary><ol class="tool-events" aria-label="Sources agent activity"></ol></details>
+              <details class="prompt-details" hidden><summary>Agent prompts</summary><div class="prompt-records"></div></details>
               <div class="step-output"></div>
             </div>
           </article>
@@ -138,6 +146,7 @@
               <p class="chapter-intro">After you approve, the last agent combines the draft and both reviews into one answer you can download as a PDF.</p>
               <p class="activity-status" hidden></p>
               <details class="activity-details" hidden><summary><span class="activity-summary"><span>Activity <span class="activity-count"></span></span><span class="activity-current" hidden></span></span></summary><ol class="tool-events" aria-label="Final agent activity"></ol></details>
+              <details class="prompt-details" hidden><summary>Agent prompts</summary><div class="prompt-records"></div></details>
               <div class="step-output"></div>
             </div>
           </article>

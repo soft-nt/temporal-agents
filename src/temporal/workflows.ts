@@ -1,6 +1,6 @@
 import { condition, defineQuery, defineSignal, defineUpdate, patched, proxyActivities, setHandler } from "@temporalio/workflow";
 import type { Activities } from "./activities.js";
-import type { FakeToolRequest, FlowState, HumanDecision, ResearchProgress } from "./types.js";
+import type { AgentPrompt, FakeToolRequest, FlowState, HumanDecision, ResearchProgress } from "./types.js";
 import type * as fakeTools from "./fake-tools.js";
 import { toolTaskQueue } from "./workflow-config.js";
 
@@ -26,9 +26,29 @@ export async function agentFlowWorkflow(request: string, simulateFailure = false
   const fakeToolsEnabled = patched("fake-agent-tools-v1");
   const researchProgressEnabled = research && patched("research-tool-progress-v1");
   const wikipediaResearchEnabled = research && patched("wikipedia-research-v1");
-  const state: FlowState = { round: 1, steps: Array.from({ length: 5 }, () => ({ status: "pending" })) };
+  const roundHistoryEnabled = patched("round-history-v1");
+  const promptHistoryEnabled = patched("agent-prompt-history-v1");
+  const state: FlowState = {
+    round: 1,
+    ...(roundHistoryEnabled ? { rounds: [{ round: 1, type: "request" as const, text: request }] } : {}),
+    steps: Array.from({ length: 5 }, () => ({ status: "pending" })),
+  };
   let decision: HumanDecision | undefined;
   setHandler(defineQuery<FlowState>("flowState"), () => state);
+  if (promptHistoryEnabled) {
+    setHandler(defineSignal<[AgentPrompt]>("agentPrompt"), (input) => {
+      if (!input || input.round !== state.round ||
+          ![0, 1, 2, 4].includes(input.step) || state.steps[input.step]?.status !== "running" ||
+          !Number.isSafeInteger(input.attempt) || input.attempt < 1 ||
+          typeof input.instructions !== "string" || typeof input.input !== "string" ||
+          !Array.isArray(input.tools) || input.tools.some((tool) => typeof tool !== "string")) return;
+      const prompts = state.prompts ??= [];
+      const index = prompts.findIndex((prompt) =>
+        prompt.round === input.round && prompt.step === input.step && prompt.attempt === input.attempt);
+      if (index >= 0) prompts[index] = input;
+      else prompts.push(input);
+    });
+  }
   if (researchProgressEnabled) {
     setHandler(defineSignal<[ResearchProgress]>("researchProgress"), (input) => {
       if (!input || input.round !== state.round || (input.step !== 0 && input.step !== 2) ||
@@ -99,16 +119,18 @@ export async function agentFlowWorkflow(request: string, simulateFailure = false
       ...(research ? { research } : {}),
       ...(wikipediaResearchEnabled ? { researchBackend: "wikipedia" as const } : {}),
       ...(researchProgressEnabled ? { progressRound: state.round, progressStep: 0 as const } : {}),
+      ...(promptHistoryEnabled ? { promptRound: state.round, promptStep: 0 as const } : {}),
     }));
     const [quality, accuracy] = await Promise.all([
       step(1, () => simulateFailure && state.round === 1
-        ? (namedActivities ? retryingReview.qualityAgent : retryingReview.runAgent)({ role: "Quality", request, draft, simulateFailure: true, ...(fakeToolsEnabled && !research ? { toolRound: state.round } : {}), ...(research ? { research } : {}), ...(wikipediaResearchEnabled ? { researchBackend: "wikipedia" as const } : {}) })
-        : (namedActivities ? activities.qualityAgent : activities.runAgent)({ role: "Quality", request, draft, ...(fakeToolsEnabled && !research ? { toolRound: state.round } : {}), ...(research ? { research } : {}), ...(wikipediaResearchEnabled ? { researchBackend: "wikipedia" as const } : {}) })),
+        ? (namedActivities ? retryingReview.qualityAgent : retryingReview.runAgent)({ role: "Quality", request, draft, simulateFailure: true, ...(fakeToolsEnabled && !research ? { toolRound: state.round } : {}), ...(research ? { research } : {}), ...(wikipediaResearchEnabled ? { researchBackend: "wikipedia" as const } : {}), ...(promptHistoryEnabled ? { promptRound: state.round, promptStep: 1 as const } : {}) })
+        : (namedActivities ? activities.qualityAgent : activities.runAgent)({ role: "Quality", request, draft, ...(fakeToolsEnabled && !research ? { toolRound: state.round } : {}), ...(research ? { research } : {}), ...(wikipediaResearchEnabled ? { researchBackend: "wikipedia" as const } : {}), ...(promptHistoryEnabled ? { promptRound: state.round, promptStep: 1 as const } : {}) })),
       step(2, () => (namedActivities ? activities.factualAgent : activities.runAgent)({
         role: "Accuracy", request, draft, ...(sourceUrls.length ? { sourceUrls } : {}),
         ...(research ? { research } : {}),
         ...(wikipediaResearchEnabled ? { researchBackend: "wikipedia" as const } : {}),
         ...(researchProgressEnabled ? { progressRound: state.round, progressStep: 2 as const } : {}),
+        ...(promptHistoryEnabled ? { promptRound: state.round, promptStep: 2 as const } : {}),
       })),
     ]);
     state.steps[3].status = "waiting";
@@ -121,10 +143,14 @@ export async function agentFlowWorkflow(request: string, simulateFailure = false
         role: "Improve", request, draft, quality, accuracy, ...(sourceUrls.length ? { sourceUrls } : {}),
         ...(research ? { research } : {}),
         ...(wikipediaResearchEnabled ? { researchBackend: "wikipedia" as const } : {}),
+        ...(promptHistoryEnabled ? { promptRound: state.round, promptStep: 4 as const } : {}),
       }));
       return state;
     }
     previous = { draft, quality, accuracy, feedback: selected.feedback!.trim() };
+    if (roundHistoryEnabled) {
+      state.rounds?.push({ round: state.round + 1, type: "revision", text: selected.feedback!.trim() });
+    }
     state.round++;
     state.steps = Array.from({ length: 5 }, () => ({ status: "pending" }));
   }

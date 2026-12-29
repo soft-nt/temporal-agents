@@ -15,7 +15,12 @@ const flowHeading = document.querySelector<HTMLElement>("#flow-heading")!;
 const send = document.querySelector<HTMLButtonElement>("#send")!;
 const reset = document.querySelector<HTMLButtonElement>("#reset")!;
 const status = document.querySelector<HTMLParagraphElement>("#status")!;
+const temporalLink = document.querySelector<HTMLAnchorElement>("#temporal-link")!;
 const roundLabel = document.querySelector<HTMLElement>("#round")!;
+const loopNote = document.querySelector<HTMLElement>("#loop-note")!;
+const roundHistory = document.querySelector<HTMLDetailsElement>("#round-history")!;
+const roundHistoryCount = document.querySelector<HTMLElement>("#round-history-count")!;
+const roundHistoryList = document.querySelector<HTMLOListElement>("#round-history-list")!;
 const downloadPdf = document.querySelector<HTMLAnchorElement>("#download-pdf")!;
 const simulateFailure = document.querySelector<HTMLInputElement>("#simulate-failure")!;
 const humanControls = document.querySelector<HTMLElement>("#human-controls")!;
@@ -136,6 +141,40 @@ function describeTool(tool: Tool): (string | Node)[] {
   return [`${verb} `, detail];
 }
 
+function updatePrompts(chapter: HTMLElement, state: FlowState, index: number) {
+  const details = chapter.querySelector<HTMLDetailsElement>(".prompt-details");
+  if (!details) return;
+  const prompts = (state.prompts ?? []).filter((prompt) => prompt.step === index);
+  details.hidden = prompts.length === 0 && state.steps[index].status === "pending";
+  const container = details.querySelector<HTMLElement>(".prompt-records")!;
+  const signature = JSON.stringify(prompts);
+  if (container.dataset.signature === signature) return;
+  container.dataset.signature = signature;
+  if (!prompts.length) {
+    container.textContent = "No prompt was recorded for this step.";
+    return;
+  }
+  container.replaceChildren(...prompts.map((prompt) => {
+    const record = document.createElement("section");
+    record.className = "prompt-record";
+    const heading = document.createElement("h4");
+    heading.textContent = `Round ${prompt.round}, attempt ${prompt.attempt}`;
+    record.append(heading);
+    for (const [label, value] of [
+      ["Instructions", prompt.instructions],
+      ["Input", prompt.input],
+      ["Available tools", prompt.tools.length ? prompt.tools.join("\n") : "None"],
+    ]) {
+      const title = document.createElement("h5");
+      title.textContent = label;
+      const text = document.createElement("pre");
+      text.textContent = value;
+      record.append(title, text);
+    }
+    return record;
+  }));
+}
+
 function renderToolEvent(tool: Tool): HTMLLIElement {
   const labels: Record<Tool["name"], string> = {
     wikipedia_search: "Search Wikipedia",
@@ -231,6 +270,22 @@ function selectStep(index: number, reveal = false) {
 function updateFlow(state: FlowState) {
   const labels = { pending: "Not started", running: "Working", waiting: "Your turn", completed: "Done", failed: "Failed" };
   roundLabel.textContent = `Round ${state.round}`;
+  const rounds = state.rounds ?? [];
+  roundHistory.hidden = rounds.length < 2;
+  roundHistoryCount.textContent = `(${rounds.length})`;
+  loopNote.textContent = state.round > 1 ? "Revision feedback in round history" : "Revisions go back to research";
+  if (roundHistoryList.dataset.signature !== JSON.stringify(rounds)) {
+    roundHistoryList.replaceChildren(...rounds.map((entry) => {
+      const item = document.createElement("li");
+      const title = document.createElement("strong");
+      title.textContent = entry.type === "request" ? "Original request" : "Revision requested";
+      const text = document.createElement("p");
+      text.textContent = entry.text;
+      item.append(title, text);
+      return item;
+    }));
+    roundHistoryList.dataset.signature = JSON.stringify(rounds);
+  }
   const humanWaiting = state.steps[3]?.status === "waiting";
   const allComplete = state.steps.every((step) => step.status === "completed");
   const failedStep = state.steps.findIndex((step) => step.status === "failed");
@@ -243,6 +298,7 @@ function updateFlow(state: FlowState) {
     const stop = stops[index];
     const chapter = chapters[index];
     if (!stop || !chapter) return;
+    updatePrompts(chapter, state, index);
     for (const element of [stop, chapter]) {
       element.dataset.state = step.status;
       element.dataset.retrying = String(!!step.retrying);
@@ -303,6 +359,8 @@ function updateFlow(state: FlowState) {
 
 function resetFlow() {
   latest = undefined;
+  temporalLink.hidden = true;
+  temporalLink.removeAttribute("href");
   submittedRound = undefined;
   followed = undefined;
   feedback.value = "";
@@ -318,7 +376,15 @@ async function responseData<T>(response: Response): Promise<T> {
 async function monitor(id: string) {
   while (true) {
     const progress = await fetch(`/api/agents/${encodeURIComponent(id)}`);
-    const data = await responseData<{ status: string; flow?: FlowState }>(progress);
+    if (progress.status === 404) {
+      temporalLink.hidden = true;
+      temporalLink.removeAttribute("href");
+    }
+    const data = await responseData<{ status: string; flow?: FlowState; temporalUrl?: string }>(progress);
+    if (data.temporalUrl) {
+      temporalLink.href = data.temporalUrl;
+      temporalLink.hidden = false;
+    }
     if (data.flow) updateFlow(data.flow);
     if (data.status === "COMPLETED") {
       if (data.flow?.steps[4]?.output) {

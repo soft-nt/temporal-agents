@@ -16,9 +16,25 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 
 const origin = `http://127.0.0.1:${port}`;
+const temporalUiPort = Number(process.env.TEMPORAL_UI_PORT ?? 8233);
+if (!Number.isInteger(temporalUiPort) || temporalUiPort < 1 || temporalUiPort > 65535) {
+  throw new Error("TEMPORAL_UI_PORT must be a valid port");
+}
+const temporalUiBase = new URL(process.env.TEMPORAL_UI_URL ?? `http://127.0.0.1:${temporalUiPort}`);
+if (!["http:", "https:"].includes(temporalUiBase.protocol) ||
+    !["127.0.0.1", "localhost", "[::1]"].includes(temporalUiBase.hostname) ||
+    temporalUiBase.username || temporalUiBase.password || temporalUiBase.search || temporalUiBase.hash) {
+  throw new Error("TEMPORAL_UI_URL must be a local HTTP(S) URL without credentials, query, or fragment");
+}
 const app = express();
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const validWorkflowId = (id: string) => /^copilot-v4-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
+
+function temporalTimelineUrl(workflowId: string, runId: string): string {
+  const url = new URL(temporalUiBase);
+  url.pathname = `${url.pathname.replace(/\/+$/, "")}/namespaces/default/workflows/${encodeURIComponent(workflowId)}/${encodeURIComponent(runId)}/timeline`;
+  return url.href;
+}
 
 async function withTemporal<T>(run: (client: Client) => Promise<T>): Promise<T> {
   const connection = await Connection.connect({ address: temporalAddress, connectTimeout: "5s" });
@@ -92,7 +108,7 @@ app.get("/api/agents/:id", async (req, res) => {
     return;
   }
   try {
-    const { status, flow } = await withTemporal(async (temporal) => {
+    const { status, flow, temporalUrl } = await withTemporal(async (temporal) => {
       const connection = temporal.connection;
       const handle = workflowHandle(temporal, req.params.id);
       const description = await handle.describe();
@@ -114,9 +130,9 @@ app.get("/api/agents/:id", async (req, res) => {
       if (description.status.name === "COMPLETED" && !flow) {
         flow = await handle.result();
       }
-      return { status: description.status.name, flow };
+      return { status: description.status.name, flow, temporalUrl: temporalTimelineUrl(req.params.id, description.runId) };
     });
-    res.set("Cache-Control", "no-store").json({ status, flow });
+    res.set("Cache-Control", "no-store").json({ status, flow, temporalUrl });
   } catch (error) {
     if (error instanceof WorkflowNotFoundError) {
       res.status(404).json({ error: "Workflow not found. The Temporal development server may have restarted." });

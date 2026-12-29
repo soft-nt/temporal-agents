@@ -16,8 +16,22 @@ export type FakeToolRequest = {
   parentActivityId: string;
   toolCallId: string;
 };
+export type AgentPrompt = {
+  round: number;
+  step: 0 | 1 | 2 | 4;
+  attempt: number;
+  instructions: string;
+  input: string;
+  tools: string[];
+};
 export type FlowState = {
   round: number;
+  prompts?: AgentPrompt[];
+  rounds?: {
+    round: number;
+    type: "request" | "revision";
+    text: string;
+  }[];
   steps: {
     status: StepStatus;
     output?: string;
