@@ -69,7 +69,9 @@ summary { cursor: pointer; }
 .brand-bottom { stroke: var(--sources); }
 .brand circle { fill: var(--research); }
 .brand .brand-you { fill: var(--you); }
+.masthead-actions { display: flex; align-items: center; gap: 24px; }
 .text-button { min-height: 44px; white-space: nowrap; font-weight: 650; text-decoration: underline; text-decoration-color: var(--rule); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.masthead-actions a.text-button { display: inline-flex; align-items: center; color: inherit; }
 .text-button:hover:not(:disabled) { text-decoration-color: currentColor; }
 
 .ask { padding-block: 32px 44px; }
@@ -367,6 +369,7 @@ cite { font-family: var(--serif); font-style: italic; color: var(--ink); }
   .masthead { min-height: 64px; gap: 12px; }
   .brand { gap: 9px; font-size: 1.0625rem; }
   .brand svg { width: 36px; }
+  .masthead-actions { gap: 14px; font-size: 0.875rem; }
   .ask { padding-block: 16px 32px; }
   .lead { font-size: 1.0625rem; }
   .ask textarea { margin-top: 24px; font-size: 1.25rem; }
@@ -399,6 +402,11 @@ cite { font-family: var(--serif); font-style: italic; color: var(--ink); }
   .chapter-intro, .activity-status { font-size: 1.1875rem; }
   .step-output { font-size: 1.0625rem; }
   .decision-note { margin-inline: -20px; padding: 24px 20px 28px; }
+}
+
+@media (max-width: 480px) {
+  .masthead { flex-wrap: wrap; gap: 0 12px; padding-block: 4px; }
+  .masthead-actions { margin-left: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {

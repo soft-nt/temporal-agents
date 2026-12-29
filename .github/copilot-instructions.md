@@ -18,6 +18,11 @@ assets in `public/`. `src/temporal/workflows.ts` owns orchestration;
 research tools, `fake-tools.ts` supplies simulated tools for older flows, and
 `dev.ts` starts the Temporal server and both workers.
 
+The visual help page is `public/help.html`, styled by `public/help.css` and
+the shared `public/style.css`. When changing the app's workflow, agent roles,
+interface, architecture, data handling, or limitations, review and update the
+help page as needed so its diagrams and explanations remain accurate.
+
 The research flow searches and reads English Wikipedia, drafts a cited answer,
 runs quality and Wikipedia-based factual reviews in parallel, waits for human
 approval or revision feedback, then produces a final answer and downloadable
