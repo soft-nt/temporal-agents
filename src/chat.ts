@@ -243,7 +243,6 @@ function updateFlow(state: FlowState) {
     const stop = stops[index];
     const chapter = chapters[index];
     if (!stop || !chapter) return;
-    const statusChanged = chapter.dataset.state !== step.status;
     for (const element of [stop, chapter]) {
       element.dataset.state = step.status;
       element.dataset.retrying = String(!!step.retrying);
@@ -282,7 +281,6 @@ function updateFlow(state: FlowState) {
         toolEvents.dataset.signature = signature;
       }
       activityDetails.hidden = !step.tools?.length;
-      if (statusChanged) activityDetails.open = step.status === "running";
     }
     renderOutput(chapter.querySelector<HTMLElement>(".step-output")!, step.output ?? "");
   });
