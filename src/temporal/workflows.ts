@@ -2,7 +2,7 @@ import { condition, defineQuery, defineSignal, defineUpdate, patched, proxyActiv
 import type { Activities } from "./activities.js";
 import type { AgentPrompt, FakeToolRequest, FlowState, HumanDecision, ResearchProgress } from "./types.js";
 import type * as fakeTools from "./fake-tools.js";
-import { toolTaskQueue } from "./config.js";
+import { toolTaskQueue } from "./queues.js";
 
 const activities = proxyActivities<Activities>({
   startToCloseTimeout: "130 seconds",

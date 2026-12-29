@@ -87,7 +87,7 @@
         <div class="wrap help-section">
           <div class="section-heading">
             <div><p class="eyebrow">03 / UNDER THE HOOD</p><h2>One room.<br><em>Many moving parts.</em></h2></div>
-            <p>The interface runs locally, while the worker calls Copilot and Wikipedia. Temporal coordinates the work in between.</p>
+            <p>The interface runs locally, while the worker uses a configurable agent harness and calls Wikipedia. Copilot is the only harness currently included. Temporal coordinates the work in between.</p>
           </div>
           <div class="architecture-map">
             <div class="architecture-map-head"><span>THE SYSTEM AT A GLANCE</span><span><i></i> YOUR MACHINE &nbsp;&nbsp; <i></i> EXTERNAL SERVICES</span></div>
@@ -98,7 +98,7 @@
               <div class="architecture-link"><span aria-hidden="true">↔</span><small>CLIENT</small></div>
               <article class="architecture-node architecture-temporal"><span class="architecture-icon">03</span><h3>Temporal</h3><p>Keeps workflow history, schedules work and receives decisions.</p><small>DEV SERVER · :7233</small></article>
               <div class="architecture-link"><span aria-hidden="true">↔</span><small>TASKS</small></div>
-              <article class="architecture-node architecture-worker"><span class="architecture-icon">04</span><h3>Worker</h3><p>Runs the workflow and agent activities, including research tools.</p><small>WORKFLOW + ACTIVITIES</small></article>
+              <article class="architecture-node architecture-worker"><span class="architecture-icon">04</span><h3>Worker</h3><p>Runs workflows and agent activities using the configured harness and research tools.</p><small>WORKFLOW + HARNESS</small></article>
             </div>
             <div class="architecture-branches">
               <div class="architecture-storage"><span class="branch-label">LOCAL FILES &amp; OUTPUT</span><h3>Image store &amp; PDF</h3><p>The worker stores candidate images locally. The web server serves them and uses them when generating the PDF.</p></div>

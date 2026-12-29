@@ -1,5 +1,5 @@
-import { defineTool } from "@microsoft/copilot-sdk";
 import { decodeHTML } from "entities";
+import type { HarnessTool } from "./harness.js";
 
 type WikiPage = {
   title: string; extract?: string; fullurl?: string; missing?: boolean; pageimage?: string;
@@ -41,7 +41,8 @@ export function createWikipediaTools() {
       return result;
     }
 
-    const search = defineTool<{ query: string }>("wikipedia_search", {
+    const search: HarnessTool = {
+      name: "wikipedia_search",
       description: "Search English Wikipedia for article titles. Search snippets alone do not verify claims.",
       parameters: {
         type: "object",
@@ -49,9 +50,6 @@ export function createWikipediaTools() {
         required: ["query"],
         additionalProperties: false,
       },
-      skipPermission: true,
-      idempotent: true,
-      defer: "never",
       handler: async ({ query }) => inSession(async () => {
         if (typeof query !== "string" || !query.trim() || query.length > 400) throw new Error("Invalid Wikipedia search query");
         if (foundTitles.size >= 2 || searchAttempts >= 2) {
@@ -70,8 +68,9 @@ export function createWikipediaTools() {
         if (!newResults.length) throw new Error("No new Wikipedia articles found");
         return JSON.stringify(newResults.map(({ title }) => ({ title })));
       }),
-    });
-    const read = defineTool<{ title: string }>("wikipedia_read", {
+    };
+    const read: HarnessTool = {
+      name: "wikipedia_read",
       description: "Read an English Wikipedia article, its URL, and an optional attributed image candidate.",
       parameters: {
         type: "object",
@@ -79,9 +78,6 @@ export function createWikipediaTools() {
         required: ["title"],
         additionalProperties: false,
       },
-      skipPermission: true,
-      idempotent: true,
-      defer: "never",
       handler: async ({ title }) => inSession(async () => {
         if (typeof title !== "string" || !title.trim() || title.length > 300 || title.includes("|")) throw new Error("Invalid Wikipedia article title");
         const key = title.trim().toLowerCase();
@@ -132,7 +128,7 @@ export function createWikipediaTools() {
         readResults.set(key, result);
         return result;
       }),
-    });
+    };
     return [search, read];
   };
 }

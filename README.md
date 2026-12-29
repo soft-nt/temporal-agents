@@ -19,15 +19,19 @@ In one terminal, start the Temporal development server and worker:
 npm run temporal:dev
 ```
 
-In another terminal, start the web app:
+In another terminal, start the web app in development mode:
 
 ```sh
-npm start
+npm run dev
 ```
 
 Open http://127.0.0.1:3000. The Temporal UI is at http://127.0.0.1:8233. The first run may download a Temporal CLI binary to a temporary directory.
 
-For development, use `npm run dev` instead of `npm start`. It rebuilds TypeScript, restarts the web server when its code changes, and reloads open browser pages after changes to compiled code or files in `public`. The same browser tab reconnects to its run after a refresh or web-server restart. Worker or workflow changes require rebuilding and restarting `npm run temporal:dev` separately.
+`npm run dev` rebuilds TypeScript, restarts the web server when its code changes, and reloads open browser pages after changes to compiled code or files in `public`. Use `npm start` instead to run the built web app without automatic reloading. The same browser tab reconnects to its run after a refresh or web-server restart. Worker or workflow changes require rebuilding and restarting `npm run temporal:dev` separately.
+
+Agent execution uses a registered worker harness. `AGENT_HARNESS` selects it in the worker environment and defaults to `copilot`, currently the only included adapter. An unknown name fails at startup. See [Adding an agent harness](docs/adding-a-harness.md) for the interface, registration and testing instructions.
+
+Selection is per worker, not per workflow. If the worker configuration changes while a run waits for approval, its later activities or retries can use a different harness. Multiple workers on the same queue must use consistent configuration if a run should use one harness throughout.
 
 The Temporal development server keeps its data **in memory**. Stopping or restarting it deletes all workflow history. If the app says a workflow was not found after a restart, click **New research** and start a new run; refreshing cannot recover the old run.
 

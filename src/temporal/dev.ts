@@ -1,4 +1,3 @@
-import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import { Worker } from "@temporalio/worker";
 import { fileURLToPath } from "node:url";
@@ -6,18 +5,14 @@ import { createServer } from "node:net";
 import { createActivities } from "./activities.js";
 import * as fakeTools from "./fake-tools.js";
 import { taskQueue, toolTaskQueue, temporalAddress, temporalPort } from "./config.js";
+import { createHarness } from "./harness-registry.js";
 
 const uiPort = Number(process.env.TEMPORAL_UI_PORT ?? 8233);
 if (!Number.isInteger(uiPort) || uiPort < 1 || uiPort > 65535 || uiPort === temporalPort) {
   throw new Error("TEMPORAL_UI_PORT must be a valid port different from TEMPORAL_PORT");
 }
 
-const runtimeEnv = { ...process.env };
-delete runtimeEnv.COPILOT_CLI_PATH;
-const copilot = new CopilotClient({
-  mode: "coding-agent",
-  runtime: RuntimeConnection.forSpawnedStdio({ env: runtimeEnv }),
-});
+const harness = createHarness();
 
 await new Promise<void>((resolve, reject) => {
   const probe = createServer();
@@ -28,19 +23,19 @@ const environment = await TestWorkflowEnvironment.createLocal({
   server: { port: temporalPort, ui: true, uiPort },
 });
 try {
-  await copilot.start();
+  await harness.start();
   const worker = await Worker.create({
     connection: environment.nativeConnection,
     taskQueue,
     workflowsPath: fileURLToPath(new URL("./workflows.js", import.meta.url)),
-    activities: createActivities(copilot, environment.client),
+    activities: createActivities(harness, environment.client),
   });
   const toolWorker = await Worker.create({
     connection: environment.nativeConnection,
     taskQueue: toolTaskQueue,
     activities: fakeTools,
   });
-  console.log(`Temporal development server and Copilot worker ready at ${temporalAddress}`);
+  console.log(`Temporal development server and ${process.env.AGENT_HARNESS ?? "copilot"} worker ready at ${temporalAddress}`);
   console.log(`Temporal UI: http://127.0.0.1:${uiPort}`);
   const runs = [worker.run(), toolWorker.run()];
   try {
@@ -52,6 +47,9 @@ try {
     await Promise.allSettled(runs);
   }
 } finally {
-  await copilot.stop();
-  await environment.teardown();
+  try {
+    await harness.stop();
+  } finally {
+    await environment.teardown();
+  }
 }

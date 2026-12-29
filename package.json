@@ -6,6 +6,7 @@
   "scripts": {
     "build": "tsc",
     "test": "tsx --test test/*.test.ts",
+    "test:workflow": "tsx --test test/workflow.integration.ts",
     "start": "node dist/server.js",
     "dev": "npm run build && concurrently --kill-others \"tsc --watch --preserveWatchOutput\" \"cross-env DEV_RELOAD=1 tsx watch src/server.ts\"",
     "check": "tsc --noEmit",
