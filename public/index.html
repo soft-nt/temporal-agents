@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Copilot Agent Flow</title>
+    <link rel="stylesheet" href="/style.css">
+    <script defer src="/vendor/marked.js"></script>
+    <script defer src="/vendor/purify.js"></script>
+    <script type="module" src="/assets/chat.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div><h1>Copilot Agent Flow</h1><p>Using your local Copilot sign-in</p></div>
+        <button id="reset" type="button">New run</button>
+      </header>
+      <form id="workflow-form">
+        <label for="message">What would you like to research?</label>
+        <textarea id="message" rows="3" maxlength="12000" placeholder="Describe a topic or question..." required>Summarize how Temporal workflows work, including their benefits and limitations. Cite reliable sources.</textarea>
+        <div class="example-prompt"><button id="use-example" type="button">Use example</button><span id="example-prompt"></span></div>
+        <small>New runs search English Wikipedia; queries and article titles are sent to Wikimedia. Older runs may use You.com. Do not include sensitive information.</small>
+        <label class="checkbox"><input type="checkbox" id="simulate-failure"> Simulate a quality-review failure (Temporal retries once)</label>
+        <div class="actions"><span>Enter to submit · Shift+Enter for a new line</span><button id="send">Run</button></div>
+      </form>
+      <p id="status" role="status"></p>
+      <section id="flow" aria-label="Agent workflow">
+        <div class="flow-header"><div><h2>Agent flow</h2><p>Draft, parallel reviews, your decision, and a final answer</p></div><p id="round">Round 1</p></div>
+        <ol class="flow-steps" aria-live="polite">
+          <li class="flow-column">
+            <article id="research-step" class="step" data-step="0" data-state="pending">
+              <div class="step-top"><span class="step-number">01</span><span class="step-status">Waiting</span></div>
+              <h3>Research agent</h3><p class="step-description">Searches sources and drafts a summary</p>
+              <p class="activity-status" hidden></p>
+              <details class="activity-details" hidden><summary>Agent activity history</summary><p class="activity-empty">No tool activity recorded.</p><ul class="tool-events" aria-label="Research agent tool calls" hidden></ul></details>
+              <details class="result-details" open hidden><summary>Research output</summary><div class="step-output"></div></details>
+            </article>
+          </li>
+          <li class="flow-column">
+            <div class="parallel-label">Parallel reviews</div>
+            <ol class="parallel-steps">
+              <li id="quality-step" class="step" data-step="1" data-state="pending">
+                <div class="step-top"><span class="step-number">02A</span><span class="step-status">Waiting</span></div>
+                <h3>Quality agent</h3><p class="step-description">Checks clarity and completeness</p><p class="retry-note" hidden></p>
+                <p class="activity-status" hidden></p>
+                <details class="activity-details" hidden><summary>Agent activity history</summary><p class="activity-empty">No tool activity recorded.</p><ul class="tool-events" aria-label="Quality agent tool calls" hidden></ul></details>
+                <details class="result-details" open hidden><summary>Quality review</summary><div class="step-output"></div></details>
+              </li>
+              <li id="factual-step" class="step" data-step="2" data-state="pending">
+                <div class="step-top"><span class="step-number">02B</span><span class="step-status">Waiting</span></div>
+                <h3>Factual agent</h3><p class="step-description">Checks claims against available sources</p>
+                <p class="activity-status" hidden></p>
+                <details class="activity-details" hidden><summary>Agent activity history</summary><p class="activity-empty">No tool activity recorded.</p><ul class="tool-events" aria-label="Factual agent tool calls" hidden></ul></details>
+                <details class="result-details" open hidden><summary>Fact check</summary><div class="step-output"></div></details>
+              </li>
+            </ol>
+          </li>
+          <li class="flow-column">
+            <article class="step" data-step="3" data-state="pending">
+              <div class="step-top"><span class="step-number">03</span><span class="step-status">Waiting</span></div>
+              <h3>Human review</h3><p class="step-description">Review the draft and both reviews before deciding</p>
+              <details class="result-details" open hidden><summary>Decision</summary><div class="step-output"></div></details>
+              <div id="human-controls" class="human-controls" hidden>
+                <p>Check the <a href="#research-step">research draft and its sources</a>, <a href="#quality-step">quality review</a>, and <a href="#factual-step">source review</a>, including any uncertainty. New runs use Wikipedia only, not independent sources.</p>
+                <p>Approve to create the final answer, or provide feedback to repeat the research and reviews.</p>
+                <label for="feedback">Revision feedback</label>
+                <textarea id="feedback" rows="3" maxlength="12000" placeholder="What should change?"></textarea>
+                <button id="approve" type="button">Approve and create final</button>
+                <button id="revise" type="button">Request revision</button>
+              </div>
+            </article>
+          </li>
+          <li class="flow-column">
+            <article class="step" data-step="4" data-state="pending">
+              <div class="step-top"><span class="step-number">04</span><span class="step-status">Waiting</span></div>
+              <h3>Final agent</h3><p class="step-description">Produces the final answer after approval</p>
+              <p class="activity-status" hidden></p>
+              <details class="activity-details" hidden><summary>Agent activity history</summary><p class="activity-empty">No tool activity recorded.</p><ul class="tool-events" aria-label="Final agent tool calls" hidden></ul></details>
+              <details class="result-details" open hidden><summary>Final answer</summary><div class="step-output"></div></details>
+              <a id="download-pdf" class="download-pdf" hidden>Download final answer as PDF</a>
+            </article>
+          </li>
+        </ol>
+      </section>
+    </main>
+  </body>
+</html>

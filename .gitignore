@@ -1,0 +1,12 @@
+*.omni/
+.env.omni
+.claude/
+*.omni/
+/repositories/
+/tools/omnigraph-cookbooks/
+/vscode-revision.jsonl
+/vscode-studio-data/
+/.vscode-studio/
+/tools/omnigraph-studio-0.4.19-linux-x86_64/
+node_modules/
+dist/

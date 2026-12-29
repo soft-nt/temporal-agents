@@ -1,0 +1,233 @@
+import express from "express";
+import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { watch } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { Client, Connection, WorkflowNotFoundError } from "@temporalio/client";
+import type { agentFlowWorkflow } from "./temporal/workflows.js";
+import type { FlowState, HumanDecision } from "./temporal/types.js";
+import { taskQueue, temporalAddress } from "./temporal/config.js";
+import { createSummaryPdf } from "./pdf.js";
+
+const port = Number(process.env.PORT ?? 3000);
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  throw new Error("PORT must be an integer between 1 and 65535");
+}
+
+const origin = `http://127.0.0.1:${port}`;
+const app = express();
+const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const validWorkflowId = (id: string) => /^copilot-v4-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
+
+async function withTemporal<T>(run: (client: Client) => Promise<T>): Promise<T> {
+  const connection = await Connection.connect({ address: temporalAddress, connectTimeout: "5s" });
+  try {
+    return await run(new Client({ connection }));
+  } finally {
+    await connection.close();
+  }
+}
+
+function workflowHandle(client: Client, id: string) {
+  return client.workflow.getHandle<typeof agentFlowWorkflow>(id);
+}
+
+app.use((req, res, next) => {
+  if (req.headers.host !== `127.0.0.1:${port}`) {
+    res.sendStatus(403);
+    return;
+  }
+  if (req.method !== "GET" && req.headers.origin !== origin) {
+    res.sendStatus(403);
+    return;
+  }
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'");
+  next();
+});
+app.use(express.json({ limit: "100kb" }));
+
+app.post("/api/agents", async (req, res) => {
+  const { message, simulateFailure = false, sourceUrls = [], research } = req.body ?? {};
+  if (typeof message !== "string" || !message.trim() || message.length > 12000 || typeof simulateFailure !== "boolean") {
+    res.status(400).json({ error: "Please enter a message of at most 12,000 characters." });
+    return;
+  }
+  if (!Array.isArray(sourceUrls) || sourceUrls.length > 5 || sourceUrls.some((value) => {
+    if (typeof value !== "string" || value.length > 2048) return true;
+    try {
+      const url = new URL(value);
+      return !["http:", "https:"].includes(url.protocol) || !!url.username || !!url.password;
+    } catch {
+      return true;
+    }
+  })) {
+    res.status(400).json({ error: "Provide up to five valid HTTP(S) source URLs without credentials." });
+    return;
+  }
+  if (research !== undefined && typeof research !== "boolean") {
+    res.status(400).json({ error: "Invalid research setting." });
+    return;
+  }
+  try {
+    const workflowId = `copilot-v4-${randomUUID()}`;
+    await withTemporal((temporal) =>
+      temporal.workflow.start<typeof agentFlowWorkflow>("agentFlowWorkflow", {
+        taskQueue,
+        workflowId,
+        args: [message.trim(), simulateFailure, sourceUrls, research ?? sourceUrls.length === 0],
+      }),
+    );
+    res.status(202).json({ workflowId });
+  } catch (error) {
+    console.error("Temporal workflow failed:", error);
+    res.status(500).json({ error: "Temporal workflow failed. Check that the Temporal dev server and worker are running, then check their logs." });
+  }
+});
+
+app.get("/api/agents/:id", async (req, res) => {
+  if (!validWorkflowId(req.params.id)) {
+    res.sendStatus(404);
+    return;
+  }
+  try {
+    const { status, flow } = await withTemporal(async (temporal) => {
+      const connection = temporal.connection;
+      const handle = workflowHandle(temporal, req.params.id);
+      const description = await handle.describe();
+      let flow: FlowState | undefined;
+      try {
+        flow = await connection.withDeadline(Date.now() + 3000, () => handle.query<FlowState>("flowState"));
+      } catch (error) {
+        console.error("Could not query workflow progress:", error);
+      }
+      if (flow?.steps[1]?.status === "running") {
+        const activity = description.raw.pendingActivities?.find((item) =>
+          (item.activityType?.name === "qualityAgent" || item.activityType?.name === "runAgent") &&
+          item.lastFailure && (item.attempt ?? 0) > 1);
+        if (activity?.lastFailure && (activity.attempt ?? 0) > 1) {
+          flow.steps[1].retrying = true;
+          flow.steps[1].attempt = activity.attempt ?? undefined;
+        }
+      }
+      if (description.status.name === "COMPLETED" && !flow) {
+        flow = await handle.result();
+      }
+      return { status: description.status.name, flow };
+    });
+    res.set("Cache-Control", "no-store").json({ status, flow });
+  } catch (error) {
+    if (error instanceof WorkflowNotFoundError) {
+      res.status(404).json({ error: "Workflow not found. The Temporal development server may have restarted." });
+      return;
+    }
+    console.error("Could not retrieve workflow status:", error);
+    res.status(503).json({ error: "Could not reach Temporal. Check the development server and worker." });
+  }
+});
+
+app.get("/api/agents/:id/pdf", async (req, res) => {
+  if (!validWorkflowId(req.params.id)) {
+    res.sendStatus(404);
+    return;
+  }
+  try {
+    const flow = await withTemporal(async (temporal) => {
+      const handle = workflowHandle(temporal, req.params.id);
+      if ((await handle.describe()).status.name !== "COMPLETED") return undefined;
+      return handle.result();
+    });
+    const output = flow?.steps[4]?.output;
+    if (!output) {
+      res.status(409).json({ error: "The final answer is not available yet." });
+      return;
+    }
+    const pdf = await createSummaryPdf(output);
+    res.set({ "Content-Type": "application/pdf", "Content-Disposition": 'attachment; filename="research-summary.pdf"', "Cache-Control": "no-store" }).send(pdf);
+  } catch (error) {
+    if (error instanceof WorkflowNotFoundError) {
+      res.status(404).json({ error: "Workflow not found. The Temporal development server may have restarted." });
+      return;
+    }
+    console.error("Could not generate PDF:", error);
+    res.status(503).json({ error: "Could not generate the PDF. Check the workflow and server logs." });
+  }
+});
+
+app.post("/api/agents/:id/decision", async (req, res) => {
+  if (!validWorkflowId(req.params.id)) {
+    res.sendStatus(404);
+    return;
+  }
+  const { action, feedback, round } = req.body ?? {};
+  if ((action !== "approve" && action !== "revise") ||
+      !Number.isSafeInteger(round) || round < 1 ||
+      (feedback !== undefined && (typeof feedback !== "string" || feedback.length > 12000)) ||
+      (action === "revise" && (typeof feedback !== "string" || !feedback.trim()))) {
+    res.status(400).json({ error: "Provide a valid decision and feedback for a revision." });
+    return;
+  }
+  try {
+    const decision: HumanDecision = { round, action, ...(action === "revise" ? { feedback: feedback.trim() } : {}) };
+    const accepted = await withTemporal(async (temporal) => {
+      const handle = workflowHandle(temporal, req.params.id);
+      return temporal.connection.withDeadline(Date.now() + 10000, () =>
+        handle.executeUpdate<boolean, [HumanDecision]>("humanDecision", { args: [decision] }),
+      );
+    });
+    if (!accepted) {
+      res.status(409).json({ error: "This decision is no longer expected. Wait for the current review." });
+      return;
+    }
+    res.json({ accepted: true });
+  } catch (error) {
+    if (error instanceof WorkflowNotFoundError) {
+      res.status(404).json({ error: "Workflow not found. The Temporal development server may have restarted." });
+      return;
+    }
+    console.error("Could not submit human decision:", error);
+    res.status(503).json({ error: "Could not confirm the decision. Check the workflow status before trying again." });
+  }
+});
+
+let closeDevReload = () => {};
+if (process.env.DEV_RELOAD === "1") {
+  const listeners = new Set<express.Response>();
+  let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+  const watchers = ["public", "dist", "dist/temporal"].map((directory) =>
+    watch(resolve(root, directory), () => {
+      clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => {
+        for (const listener of listeners) listener.write("event: reload\ndata: changed\n\n");
+      }, 200);
+    }),
+  );
+  closeDevReload = () => {
+    clearTimeout(reloadTimer);
+    for (const watcher of watchers) watcher.close();
+    for (const listener of listeners) listener.end();
+  };
+  app.get("/__dev/reload", (req, res) => {
+    res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
+    res.flushHeaders();
+    listeners.add(res);
+    req.on("close", () => listeners.delete(res));
+  });
+  app.get("/", async (_req, res) => {
+    const html = await readFile(resolve(root, "public/index.html"), "utf8");
+    res.set("Cache-Control", "no-store").type("html").send(html.replace("</body>", '<script type="module" src="/assets/reload.js"></script></body>'));
+  });
+}
+app.get("/vendor/marked.js", (_req, res) => res.sendFile(resolve(root, "node_modules/marked/lib/marked.umd.js")));
+app.get("/vendor/purify.js", (_req, res) => res.sendFile(resolve(root, "node_modules/dompurify/dist/purify.min.js")));
+app.use(express.static(resolve(root, "public")));
+app.use("/assets", express.static(resolve(root, "dist")));
+
+const server = app.listen(port, "127.0.0.1", () => console.log(`Agent flow ready at ${origin}`));
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    closeDevReload();
+    server.close();
+  });
+}
