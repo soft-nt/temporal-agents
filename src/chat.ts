@@ -1,3 +1,4 @@
+import { createFlowMap } from "./flow-map.js";
 import type { FlowState, HumanDecision } from "./temporal/types.js";
 
 declare const marked: { parse(text: string, options: { breaks: boolean }): string };
@@ -7,6 +8,10 @@ const form = document.querySelector<HTMLFormElement>("#workflow-form")!;
 const input = document.querySelector<HTMLTextAreaElement>("#message")!;
 const useExample = document.querySelector<HTMLButtonElement>("#use-example")!;
 document.querySelector<HTMLElement>("#example-prompt")!.textContent = input.defaultValue;
+const exampleChips = Array.from(document.querySelectorAll<HTMLButtonElement>(".example-chip"));
+const characterCount = document.querySelector<HTMLElement>("#character-count")!;
+const editQuestion = document.querySelector<HTMLButtonElement>("#edit-question")!;
+const flowHeading = document.querySelector<HTMLElement>("#flow-heading")!;
 const send = document.querySelector<HTMLButtonElement>("#send")!;
 const reset = document.querySelector<HTMLButtonElement>("#reset")!;
 const status = document.querySelector<HTMLParagraphElement>("#status")!;
@@ -17,13 +22,25 @@ const humanControls = document.querySelector<HTMLElement>("#human-controls")!;
 const feedback = document.querySelector<HTMLTextAreaElement>("#feedback")!;
 const approve = document.querySelector<HTMLButtonElement>("#approve")!;
 const revise = document.querySelector<HTMLButtonElement>("#revise")!;
-const steps = Array.from(document.querySelectorAll<HTMLElement>(".step"));
+const decisionMessage = document.querySelector<HTMLElement>("#decision-message")!;
+const stops = Array.from(document.querySelectorAll<HTMLButtonElement>(".stop"));
+const stopNotes = stops.map((stop) => stop.querySelector<HTMLElement>(".stop-note")!.textContent!);
+const chapters = Array.from(document.querySelectorAll<HTMLElement>(".chapter"));
+const flowMap = createFlowMap(
+  document.querySelector<HTMLElement>("#map")!,
+  stops.map((stop) => stop.querySelector<HTMLElement>(".disc")!),
+  document.querySelector<HTMLElement>("#loop-label")!,
+);
+const idleStatus = status.textContent!;
 const storageKey = "copilot-agent-flow-run-v4";
+type Step = FlowState["steps"][number];
+type Tool = NonNullable<Step["tools"]>[number];
 type SavedRun = { id: string; prompt: string; simulateFailure: boolean };
 let workflowId: string | undefined;
 let latest: FlowState | undefined;
 let submittedRound: number | undefined;
 let decisionBusy = false;
+let followed: string | undefined;
 const renderedOutputs = new WeakMap<HTMLElement, string>();
 
 function renderOutput(element: HTMLElement, text: string) {
@@ -68,80 +85,219 @@ function readRun(): SavedRun | undefined {
   }
 }
 
+function setText(element: HTMLElement, text: string) {
+  if (element.textContent !== text) element.textContent = text;
+}
+
+function setStatus(text: string, tone: "info" | "error" = "info") {
+  status.dataset.tone = tone;
+  setText(status, text);
+}
+
+function fitInput() {
+  input.style.height = "auto";
+  input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
+}
+
+function setMode(mode: "compose" | "run") {
+  form.dataset.mode = mode;
+  input.readOnly = mode === "run";
+  fitInput();
+}
+
 function setBusy(busy: boolean) {
+  editQuestion.hidden = busy;
   send.disabled = reset.disabled = useExample.disabled = input.disabled = simulateFailure.disabled = busy;
+  exampleChips.forEach((chip) => { chip.disabled = busy; });
+}
+
+function updateCharacterCount() {
+  characterCount.textContent = `${input.value.length.toLocaleString()} / 12,000`;
+  fitInput();
 }
 
 function updateHumanControls() {
   const waiting = latest?.steps[3]?.status === "waiting";
   humanControls.hidden = !waiting;
+  if (!waiting) decisionMessage.textContent = "";
   const disabled = !waiting || decisionBusy || submittedRound === latest?.round;
   approve.disabled = revise.disabled = feedback.disabled = disabled;
 }
 
-function describeTool(tool: NonNullable<FlowState["steps"][number]["tools"]>[number]) {
-  const label = tool.name === "web-you-search" || tool.name === "wikipedia_search" ? "Search" :
-    tool.name === "web-you-extract" || tool.name === "wikipedia_read" ? "Read page" : tool.name;
-  return `${label}${tool.detail ? `: ${tool.detail}` : ""} · ${tool.status}`;
+function describeTool(tool: Tool): (string | Node)[] {
+  const search = tool.name === "web-you-search" || tool.name === "wikipedia_search";
+  const read = tool.name === "web-you-extract" || tool.name === "wikipedia_read";
+  const verb = search ? { running: "Searching for", completed: "Searched for", failed: "Search failed:" }[tool.status] :
+    read ? { running: "Reading", completed: "Read", failed: "Could not read" }[tool.status] :
+    `${{ running: "Using", completed: "Used", failed: "Failed:" }[tool.status]} ${tool.name}`;
+  if (!tool.detail) return [search ? `${verb} sources` : read ? `${verb} a page` : verb];
+  const detail = document.createElement("cite");
+  detail.textContent = tool.detail;
+  return [`${verb} `, detail];
+}
+
+function renderToolEvent(tool: Tool): HTMLLIElement {
+  const labels: Record<Tool["name"], string> = {
+    wikipedia_search: "Search Wikipedia",
+    wikipedia_read: "Read Wikipedia article",
+    "web-you-search": "Search the web",
+    "web-you-extract": "Read web page",
+    fake_outline_lookup: "Look up outline",
+    fake_quality_checklist: "Check quality",
+  };
+  const item = document.createElement("li");
+  item.dataset.state = tool.status;
+  const marker = document.createElement("span");
+  marker.className = "activity-marker";
+  marker.setAttribute("aria-hidden", "true");
+  marker.textContent = tool.status === "completed" ? "✓" : tool.status === "failed" ? "!" : "•";
+  const content = document.createElement("div");
+  content.className = "activity-event";
+  const heading = document.createElement("div");
+  heading.className = "activity-event-heading";
+  const name = document.createElement("span");
+  name.className = "activity-event-name";
+  name.textContent = labels[tool.name] ?? tool.name;
+  const state = document.createElement("span");
+  state.className = "activity-event-state";
+  state.textContent = { running: "In progress", completed: "Complete", failed: "Failed" }[tool.status];
+  heading.append(name, state);
+  content.append(heading);
+  if (tool.detail) {
+    const detail = document.createElement("p");
+    detail.className = "activity-event-detail";
+    detail.textContent = tool.detail;
+    content.append(detail);
+  }
+  item.append(marker, content);
+  return item;
+}
+
+function currentActivity(step: Step, index: number): (string | Node)[] {
+  if (step.status === "failed") return ["This step failed. Check the worker logs, then run the question again."];
+  if (step.retrying) return ["Waiting to retry after an error."];
+  const activeTools = (step.tools ?? []).filter((tool) => tool.status === "running");
+  const activeTool = activeTools.at(-1);
+  if (activeTool) return [...describeTool(activeTool), activeTools.length > 1 ? ` and ${activeTools.length - 1} more` : ""];
+  return [[
+    "Working on the research draft.",
+    "Reviewing the draft for clarity and completeness.",
+    "Checking claims against available sources.",
+    "",
+    "Preparing the final answer from the draft and reviews.",
+  ][index]];
+}
+
+function describeStop(step: Step, index: number): (string | Node)[] {
+  if (step.retrying) return [`Attempt ${step.attempt} after an error`];
+  if (step.status === "running") return step.tools?.some((tool) => tool.status === "running")
+    ? currentActivity(step, index) : [stopNotes[index]];
+  if (step.status === "completed" && index === 3) return [step.output === "Approved" ? "Approved" : "Sent back with notes"];
+  if (step.status === "completed" && (step.attempt ?? 1) > 1) return [`Recovered on attempt ${step.attempt}`];
+  if (step.status === "completed" && step.tools?.length) {
+    return [`${step.tools.length} ${step.tools.length === 1 ? "lookup" : "lookups"}`];
+  }
+  return [stopNotes[index]];
+}
+
+function setContent(element: HTMLElement, content: (string | Node)[]) {
+  const text = content.map((part) => typeof part === "string" ? part : part.textContent).join("");
+  if (element.textContent !== text) element.replaceChildren(...content);
+}
+
+function describeProgress({ round, steps }: FlowState) {
+  const running = steps.map((step) => step.status === "running");
+  if (running[0]) return round > 1 ? "Research is revising the draft with your notes." : "Research is working on the draft.";
+  if (running[1] && running[2]) return "Quality and Sources are reviewing the draft at the same time.";
+  if (running[1]) return "Sources is done. Quality is still reviewing.";
+  if (running[2]) return "Quality is done. Sources is still reviewing.";
+  if (running[4]) return "Writing the final answer.";
+  return "Agents are running...";
+}
+
+function selectStep(index: number, reveal = false) {
+  stops.forEach((stop, stopIndex) => stop.setAttribute("aria-pressed", String(stopIndex === index)));
+  chapters.forEach((chapter, chapterIndex) => { chapter.hidden = chapterIndex !== index; });
+  if (!reveal) return;
+  if (index === 3 && !humanControls.hidden) {
+    humanControls.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  const top = chapters[index].getBoundingClientRect().top;
+  if (top < 0) chapters[index].scrollIntoView();
+  else if (top > window.innerHeight * 0.7) window.scrollBy({ top: top - window.innerHeight * 0.45 });
 }
 
 function updateFlow(state: FlowState) {
-  const labels = { pending: "Waiting", running: "Running", waiting: "Your decision", completed: "Completed", failed: "Failed" };
+  const labels = { pending: "Not started", running: "Working", waiting: "Your turn", completed: "Done", failed: "Failed" };
   roundLabel.textContent = `Round ${state.round}`;
+  const humanWaiting = state.steps[3]?.status === "waiting";
+  const allComplete = state.steps.every((step) => step.status === "completed");
+  const failedStep = state.steps.findIndex((step) => step.status === "failed");
+  flowHeading.textContent = allComplete ? "Research complete" :
+    failedStep >= 0 ? "Research needs attention" :
+    humanWaiting ? "Your review is ready" :
+    state.steps.some((step) => step.status === "running") ? "Research in progress" :
+    "Ready to begin";
   state.steps.forEach((step, index) => {
-    const element = steps[index];
-    if (!element) return;
-    element.dataset.state = step.status;
-    const label = element.querySelector<HTMLElement>(".step-status")!;
-    const text = step.retrying ? "Retrying" : labels[step.status];
-    if (label.textContent !== text) label.textContent = text;
-    element.dataset.retrying = String(!!step.retrying);
-    const note = element.querySelector<HTMLElement>(".retry-note");
+    const stop = stops[index];
+    const chapter = chapters[index];
+    if (!stop || !chapter) return;
+    const statusChanged = chapter.dataset.state !== step.status;
+    for (const element of [stop, chapter]) {
+      element.dataset.state = step.status;
+      element.dataset.retrying = String(!!step.retrying);
+      setText(element.querySelector<HTMLElement>(".step-status")!, step.retrying ? "Retrying" : labels[step.status]);
+    }
+    setContent(stop.querySelector<HTMLElement>(".stop-note")!, describeStop(step, index));
+    chapter.querySelector<HTMLElement>(".chapter-intro")!.hidden = step.status !== "pending" && step.status !== "waiting";
+    const note = chapter.querySelector<HTMLElement>(".retry-note");
     if (note) {
       const retried = (step.attempt ?? 1) > 1;
-      note.textContent = step.retrying ? `Attempt ${step.attempt}: recovering from a failed attempt.` :
-        retried ? `Recovered on attempt ${step.attempt}.` : "";
+      setText(note, step.retrying ? `Attempt ${step.attempt}: recovering from a failed attempt.` :
+        retried ? `Recovered on attempt ${step.attempt}.` : "");
       note.hidden = !retried;
     }
-    const toolEvents = element.querySelector<HTMLElement>(".tool-events");
-    const activityDetails = element.querySelector<HTMLElement>(".activity-details");
-    if (activityDetails) {
-      activityDetails.hidden = step.status === "pending";
-      const activityStatus = element.querySelector<HTMLElement>(".activity-status")!;
-      activityStatus.hidden = step.status === "pending";
-      const working = [
-        "Working on the research draft.",
-        "Reviewing the draft for clarity and completeness.",
-        "Checking claims against available sources.",
-        "",
-        "Preparing the final answer from the draft and reviews.",
-      ];
-      const activeTools = (step.tools ?? []).filter((tool) => tool.status === "running");
-      const activeTool = activeTools.at(-1);
-      activityStatus.textContent = step.retrying ? "Waiting to retry after an error." :
-        step.status === "running" ? (activeTool
-          ? `Current: ${describeTool(activeTool)}${activeTools.length > 1 ? ` (+${activeTools.length - 1} more)` : ""}`
-          : `Current: ${working[index]}`) :
-        step.status === "completed" ? "Agent finished." : "Agent failed.";
-      activityDetails.querySelector<HTMLElement>(".activity-empty")!.hidden = !!step.tools?.length;
+    const activityStatus = chapter.querySelector<HTMLElement>(".activity-status");
+    if (activityStatus) {
+      const activeTools = (step.tools ?? []).some((tool) => tool.status === "running");
+      activityStatus.hidden = step.status === "running" ? activeTools : step.status !== "failed" || !!step.output;
+      if (!activityStatus.hidden) setContent(activityStatus, currentActivity(step, index));
     }
-    if (toolEvents) {
+    const activityDetails = chapter.querySelector<HTMLDetailsElement>(".activity-details");
+    if (activityDetails) {
+      const toolEvents = activityDetails.querySelector<HTMLElement>(".tool-events")!;
+      const count = step.tools?.length ?? 0;
+      setText(activityDetails.querySelector<HTMLElement>(".activity-count")!, `(${count})`);
+      const current = activityDetails.querySelector<HTMLElement>(".activity-current")!;
+      const activeTools = step.status === "running" ? (step.tools ?? []).filter((tool) => tool.status === "running") : [];
+      current.hidden = activeTools.length === 0;
+      if (activeTools.length) setContent(current, [
+        "Now: ", ...describeTool(activeTools[activeTools.length - 1]),
+        activeTools.length > 1 ? ` and ${activeTools.length - 1} more` : "",
+      ]);
       const signature = JSON.stringify(step.tools ?? []);
       if (toolEvents.dataset.signature !== signature) {
-        const items = (step.tools ?? []).map((tool) => {
-          const item = document.createElement("li");
-          item.textContent = describeTool(tool);
-          return item;
-        });
-        toolEvents.replaceChildren(...items);
+        toolEvents.replaceChildren(...(step.tools ?? []).map(renderToolEvent));
         toolEvents.dataset.signature = signature;
       }
-      toolEvents.hidden = !step.tools?.length;
+      activityDetails.hidden = !step.tools?.length;
+      if (statusChanged) activityDetails.open = step.status === "running";
     }
-    const output = element.querySelector<HTMLElement>(".step-output")!;
-    renderOutput(output, step.output ?? "");
-    element.querySelector<HTMLElement>(".result-details")!.hidden = !step.output;
+    renderOutput(chapter.querySelector<HTMLElement>(".step-output")!, step.output ?? "");
   });
+  flowMap.update(state);
+  // Open the step that matters when the run moves on, without overriding what the reader picked in between.
+  const next = failedStep >= 0 ? failedStep :
+    state.steps[4]?.status !== "pending" ? 4 :
+    state.steps[3]?.status === "waiting" ? 3 :
+    state.steps[2]?.status === "running" ? 2 :
+    state.steps[1]?.status === "running" ? 1 :
+    0;
+  if (followed !== `${state.round}:${next}`) {
+    followed = `${state.round}:${next}`;
+    selectStep(next);
+  }
   latest = state;
   if (state.steps[3]?.status !== "waiting" || submittedRound !== state.round) submittedRound = undefined;
   updateHumanControls();
@@ -150,6 +306,7 @@ function updateFlow(state: FlowState) {
 function resetFlow() {
   latest = undefined;
   submittedRound = undefined;
+  followed = undefined;
   feedback.value = "";
   updateFlow({ round: 1, steps: Array.from({ length: 5 }, () => ({ status: "pending" })) });
 }
@@ -170,7 +327,7 @@ async function monitor(id: string) {
         downloadPdf.href = `/api/agents/${encodeURIComponent(id)}/pdf`;
         downloadPdf.hidden = false;
       }
-      status.textContent = "Workflow completed.";
+      setStatus("The final answer is ready to read and download.");
       return;
     }
     if (data.status !== "RUNNING") {
@@ -178,9 +335,9 @@ async function monitor(id: string) {
         step.status === "running" || step.status === "waiting" ? { ...step, status: "failed" } : step) });
       throw new Error(`Workflow ${data.status.toLowerCase()}. Check the worker logs.`);
     }
-    status.textContent = latest?.steps[3]?.status === "waiting"
-      ? submittedRound === latest.round ? "Decision accepted. Continuing..." : "Waiting for your decision."
-      : data.flow ? "Agents are running..." : "Waiting for the worker...";
+    setStatus(latest?.steps[3]?.status === "waiting"
+      ? submittedRound === latest.round ? "Decision accepted. Continuing..." : "Read the draft and both reviews, then approve it or ask for changes."
+      : data.flow ? describeProgress(data.flow) : "Waiting for the worker...");
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
 }
@@ -190,10 +347,9 @@ async function track(id: string) {
   try {
     await monitor(id);
   } catch (error) {
-    status.textContent = `${error instanceof Error ? error.message : "Request failed."} Refresh to reconnect if the workflow is still running.`;
+    setStatus(`${error instanceof Error ? error.message : "Request failed."} Refresh to reconnect if the workflow is still running.`, "error");
   } finally {
     setBusy(false);
-    input.focus();
   }
 }
 
@@ -202,11 +358,13 @@ form.addEventListener("submit", async (event) => {
   const prompt = input.value.trim();
   if (!prompt) return;
   setBusy(true);
+  setMode("run");
+  window.scrollTo({ top: 0 });
   resetFlow();
   workflowId = undefined;
   saveRun();
   downloadPdf.hidden = true;
-  status.textContent = "Starting workflow...";
+  setStatus("Starting workflow...");
   try {
     const response = await fetch("/api/agents", {
       method: "POST",
@@ -218,8 +376,10 @@ form.addEventListener("submit", async (event) => {
     saveRun({ id: workflowId, prompt, simulateFailure: simulateFailure.checked });
     await track(workflowId);
   } catch (error) {
-    status.textContent = error instanceof Error ? error.message : "Could not start workflow.";
+    setStatus(error instanceof Error ? error.message : "Could not start workflow.", "error");
     setBusy(false);
+    setMode("compose");
+    status.scrollIntoView({ block: "nearest" });
   }
 });
 
@@ -227,12 +387,13 @@ async function submitDecision(action: HumanDecision["action"]) {
   if (!workflowId || latest?.steps[3]?.status !== "waiting" || decisionBusy || submittedRound === latest.round) return;
   const text = feedback.value.trim();
   if (action === "revise" && !text) {
-    status.textContent = "Enter feedback before requesting a revision.";
+    decisionMessage.textContent = "Describe what should change before requesting a revision.";
     feedback.focus();
     return;
   }
   const round = latest.round;
   decisionBusy = true;
+  decisionMessage.textContent = "";
   updateHumanControls();
   try {
     const response = await fetch(`/api/agents/${encodeURIComponent(workflowId)}/decision`, {
@@ -243,9 +404,9 @@ async function submitDecision(action: HumanDecision["action"]) {
     await responseData<{ accepted: boolean }>(response);
     submittedRound = round;
     feedback.value = "";
-    status.textContent = "Decision accepted. Continuing...";
+    setStatus("Decision accepted. Continuing...");
   } catch (error) {
-    status.textContent = error instanceof Error ? error.message : "Could not submit decision.";
+    decisionMessage.textContent = error instanceof Error ? error.message : "Could not submit decision.";
   } finally {
     decisionBusy = false;
     updateHumanControls();
@@ -254,10 +415,33 @@ async function submitDecision(action: HumanDecision["action"]) {
 
 approve.addEventListener("click", () => void submitDecision("approve"));
 revise.addEventListener("click", () => void submitDecision("revise"));
+feedback.addEventListener("input", () => { decisionMessage.textContent = ""; });
+
+stops.forEach((stop, index) => stop.addEventListener("click", () => selectStep(index, true)));
+document.querySelectorAll<HTMLButtonElement>("[data-open-step]").forEach((link) => {
+  link.addEventListener("click", () => selectStep(Number(link.dataset.openStep), true));
+});
+
+editQuestion.addEventListener("click", () => {
+  setMode("compose");
+  input.focus();
+});
 
 useExample.addEventListener("click", () => {
   input.value = input.defaultValue;
+  updateCharacterCount();
   input.focus();
+});
+
+exampleChips.forEach((chip) => {
+  if (chip === useExample) return;
+  chip.addEventListener("click", () => {
+    const prompt = chip.dataset.prompt;
+    if (!prompt) return;
+    input.value = prompt;
+    updateCharacterCount();
+    input.focus();
+  });
 });
 
 reset.addEventListener("click", () => {
@@ -265,24 +449,32 @@ reset.addEventListener("click", () => {
   saveRun();
   downloadPdf.hidden = true;
   input.value = input.defaultValue;
+  setMode("compose");
+  updateCharacterCount();
   simulateFailure.checked = false;
   resetFlow();
-  status.textContent = "";
+  setStatus(idleStatus);
   input.focus();
 });
 
+input.addEventListener("input", updateCharacterCount);
+window.addEventListener("resize", fitInput);
+void document.fonts.ready.then(fitInput);
+
 input.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !input.readOnly) {
     event.preventDefault();
     form.requestSubmit();
   }
 });
 
 const saved = readRun();
+updateCharacterCount();
 if (saved) {
   workflowId = saved.id;
   input.value = saved.prompt;
   simulateFailure.checked = saved.simulateFailure;
-  status.textContent = "Reconnecting to workflow...";
+  setMode("run");
+  setStatus("Reconnecting to workflow...");
   void track(saved.id);
 }

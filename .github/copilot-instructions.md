@@ -1,17 +1,5 @@
 # Copilot instructions
 
-Use the project-local Omnigraph setup in
-`.github/skills/omnigraph/SKILL.md` before querying or changing the code graph.
-The Hono sample graph target is `code`. The separate `vscode` target has an
-editor-core slice on branch `import/vscode` (its `main` is empty); it does not
-cover the whole repository. Read the applicable schema with
-`omnigraph schema show --target <target>`, then use queries from
-`queries/code.gq` with the correct branch.
-
-Read context from the graph before using the local graph for code-impact or
-dependency questions. Write changes only on an approved branch; never merge or
-load data directly to `main` without explicit approval.
-
 ## Local Copilot agent demo
 
 The workspace also contains a local TypeScript web app, independent of the
