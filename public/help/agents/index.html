@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Agents — Test Factory</title>
+    <link rel="preload" href="/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/fonts/literata-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/help.css">
+  </head>
+  <body class="help-page">
+    <header class="masthead wrap">
+      <a class="brand" href="/">
+        <svg viewBox="0 0 44 24" aria-hidden="true"><path class="brand-top" d="M4 12C14 12 12 4 22 4S30 12 40 12"/><path class="brand-bottom" d="M4 12C14 12 12 20 22 20S30 12 40 12"/><circle cx="5" cy="12" r="4"/><circle class="brand-you" cx="39" cy="12" r="4"/></svg>
+        Test Factory
+      </a>
+      <nav class="masthead-actions" aria-label="Main navigation">
+        <a class="text-button" href="/dashboard.html">Dashboard</a>
+        <details class="help-menu">
+          <summary class="text-button">Help</summary>
+          <div class="help-menu-items">
+            <a href="/help/how-it-works/">How it works</a>
+            <a href="/help/agents/">Agents</a>
+            <a href="/help/mcp/">MCP</a>
+          </div>
+        </details>
+        <a class="text-button" href="/">Back to the factory</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="help-hero">
+        <div class="wrap mcp-hero">
+          <p class="eyebrow"><span></span> THE AGENT HARNESS</p>
+          <h1>Different engines.<br><em>One workflow.</em></h1>
+          <p class="help-lead">A harness connects Test Factory’s workflow steps to an AI agent backend. GitHub Copilot is included by default; the worker can be extended to use another harness.</p>
+          <a class="help-cta" href="#how-it-works">See how agents work <span aria-hidden="true">↓</span></a>
+        </div>
+      </section>
+
+      <nav class="help-nav wrap" aria-label="On this page">
+        <span>THE GUIDE</span>
+        <a href="#how-it-works">How it works</a>
+        <a href="#included">Included harness</a>
+        <a href="#extend">Extend it</a>
+        <a href="#considerations">Things to consider</a>
+      </nav>
+
+      <section id="how-it-works" class="help-section wrap">
+        <div class="section-heading">
+          <div><p class="eyebrow">01 / HOW IT WORKS</p><h2>Workflow first,<br><em>harness underneath.</em></h2></div>
+          <p>Temporal remains responsible for the workflow: ordering steps, handling retries and waiting for your review. The harness runs each agent activity and reports its result and progress back to the worker.</p>
+        </div>
+        <div class="controls-grid">
+          <article><span class="control-icon">01</span><h3>A step is prepared</h3><p>The worker builds instructions and a prompt from the workflow role, request, previous outputs and any review feedback.</p></article>
+          <article><span class="control-icon">02</span><h3>The harness runs it</h3><p>The selected backend receives the prompt, timeout and the step’s explicitly allowed tools. Each execution gets its own agent session.</p></article>
+          <article><span class="control-icon">03</span><h3>Progress comes back</h3><p>Tool calls and reported model usage are sent as events. The harness returns the agent’s text; backend errors are surfaced to the workflow.</p></article>
+          <article><span class="control-icon">04</span><h3>Temporal carries on</h3><p>The workflow uses the result in its next stage, may retry a failed activity, or waits for your approval or revision when it has a review step.</p></article>
+        </div>
+      </section>
+
+      <section id="included" class="agents-section">
+        <div class="wrap help-section">
+          <div class="section-heading">
+            <div><p class="eyebrow">02 / INCLUDED</p><h2>Copilot, by<br><em>default.</em></h2></div>
+            <p>The included Copilot harness starts agent sessions using the worker’s local Copilot credentials. Its usage may count toward your account allowance. The harness is selected by the worker, not by an individual workflow or from the web interface.</p>
+          </div>
+          <div class="human-banner">
+            <span class="human-disc">↔</span>
+            <div><p class="eyebrow">MORE THAN ONE OPTION</p><h3>Another harness can be used.</h3><p>The worker has a harness interface and registry. Add an adapter for another supported agent backend, register it, and select it with <code>AGENT_HARNESS</code>. Copilot is the only harness included in this project today; other backends need their own adapter, dependencies and credentials.</p></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="extend" class="help-section wrap">
+        <div class="section-heading">
+          <div><p class="eyebrow">03 / EXTEND IT</p><h2>Add a backend,<br><em>keep the workflow.</em></h2></div>
+          <p>A new harness implements the same worker-side contract. It can change how model sessions are created without changing workflow definitions or Temporal orchestration.</p>
+        </div>
+        <ol class="mcp-steps">
+          <li><h3>Implement the adapter</h3><p>Implement <code>AgentHarness</code> in <code>src/temporal/harness.ts</code>. Manage backend startup and shutdown, execute an isolated session, enforce the timeout, and return its answer.</p></li>
+          <li><h3>Keep tools bounded</h3><p>Expose only the supplied tools and allowlist, forward tool-call events and usage when available, and clean up each session even after errors. Declare a legacy capability only when the backend can enforce its restrictions.</p></li>
+          <li><h3>Register and configure</h3><p>Add a named factory in <code>src/temporal/harness-registry.ts</code>, then set <code>AGENT_HARNESS</code> and the backend’s credential settings for the worker. The default is <code>copilot</code>; unknown harness names fail at startup.</p></li>
+          <li><h3>Test and document</h3><p>Test tool permissions, events, errors, timeouts and cleanup. Configure workers on the same task queue consistently; harness selection is worker-wide, not pinned to a run.</p></li>
+        </ol>
+        <div class="temporal-note"><span class="temporal-mark">i</span><p><strong>Developer guide:</strong> <code>docs/adding-a-harness.md</code> describes the contract, tool and event details, compatibility, and focused test coverage.</p></div>
+      </section>
+
+      <section id="considerations" class="know-section">
+        <div class="wrap help-section">
+          <div class="section-heading">
+            <div><p class="eyebrow">04 / BEFORE YOU SWITCH</p><h2>Know what your<br><em>backend handles.</em></h2></div>
+            <p>Harnesses are adapters, not interchangeable promises: each backend brings its own authentication, model behavior, data handling and usage reporting.</p>
+          </div>
+          <div class="know-grid">
+            <article><span>01</span><h3>Credentials &amp; data</h3><p>Use the backend’s supported authentication. Prompts and tool inputs go to that backend, and run inputs and outputs are also recorded in Temporal history.</p></article>
+            <article><span>02</span><h3>Tools &amp; permissions</h3><p>The adapter must honor the workflow’s tool allowlist. Do not silently expose extra tools, filesystem access, shell commands or network access.</p></article>
+            <article><span>03</span><h3>Usage &amp; costs</h3><p>Usage is backend-reported. Report supported token and cost values accurately; unknown cost is not zero. Units from different backends are not converted.</p></article>
+            <article><span>04</span><h3>Workflow compatibility</h3><p>The worker chooses the harness for activities. Keep workers sharing a task queue on a consistent configuration, especially while runs or retries are still active.</p></article>
+          </div>
+          <div class="help-end"><div><p class="eyebrow">SEE THE BIGGER PICTURE</p><h2>Follow the whole<br><em>workflow.</em></h2></div><a class="help-cta" href="/help/how-it-works/">How it works <span aria-hidden="true">↗</span></a></div>
+        </div>
+      </section>
+    </main>
+    <footer class="help-footer wrap"><span>Test Factory</span><a href="/">Back to the factory ↑</a></footer>
+  </body>
+</html>

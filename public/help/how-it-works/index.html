@@ -21,6 +21,7 @@
           <summary class="text-button">Help</summary>
           <div class="help-menu-items">
             <a href="/help/how-it-works/">How it works</a>
+            <a href="/help/agents/">Agents</a>
             <a href="/help/mcp/">MCP</a>
           </div>
         </details>
@@ -95,7 +96,7 @@
         <div class="wrap help-section">
           <div class="section-heading">
             <div><p class="eyebrow">03 / UNDER THE HOOD</p><h2>One factory.<br><em>Many moving parts.</em></h2></div>
-            <p>The browser and web server run locally. Temporal coordinates and records workflow runs, while a worker executes the router and agent steps. The included Copilot harness runs each step with the tools defined for it; only research steps currently use Wikipedia.</p>
+            <p>The browser and web server run locally. Temporal coordinates and records workflow runs, while a worker executes the router and agent steps. GitHub Copilot is the default harness; another harness can be implemented and configured for the worker. Each step receives only its defined tools; only research steps currently use Wikipedia. <a href="/help/agents/">Learn how agent harnesses work and can be extended.</a></p>
           </div>
           <div class="architecture-map">
             <div class="architecture-map-head"><span>THE SYSTEM AT A GLANCE</span><span><i></i> YOUR MACHINE &nbsp;&nbsp; <i></i> EXTERNAL SERVICES</span></div>
@@ -117,7 +118,7 @@
               <div class="architecture-outside">
                 <p class="branch-label">WORKER CALLS OUT TO</p>
                 <div class="external-grid">
-                  <article><span class="external-icon">✳</span><div><h3>GitHub Copilot</h3><p>Agent sessions use your local credentials to carry out workflow steps.</p></div></article>
+                  <article><span class="external-icon">✳</span><div><h3>GitHub Copilot</h3><p>The default harness uses your local Copilot credentials for agent sessions. Another harness can be configured with its own backend and credentials.</p></div></article>
                   <article><span class="external-icon">W</span><div><h3>Wikipedia</h3><p>Research workflows only: queries and article titles leave your machine.</p></div></article>
                 </div>
               </div>
@@ -158,7 +159,7 @@
             <article><span>01</span><h3>Check the results</h3><p>Outputs are agent-generated, not ground truth. Research uses Wikipedia, which can be incomplete or outdated; its optional source review is not independent verification. Test plans rely only on your description and no tests are run. Verify important claims and adapt plans to your needs.</p></article>
             <article><span>02</span><h3>Keep it appropriate</h3><p>Don’t submit sensitive information. Research queries and article titles go to Wikimedia; requests, feedback and outputs, including suggestion requests, are recorded in Temporal. Anyone using this local app can discover and open its runs.</p></article>
             <article><span>03</span><h3>Know what persists</h3><p>Session links remain stable while their run exists, but the local Temporal dev server keeps history in memory. Restarting it deletes runs and PDF availability; missing runs return you to a new workflow. Unsubmitted drafts last only in this tab until refresh. Temporary images may disappear separately.</p></article>
-            <article><span>04</span><h3>Mind your usage</h3><p>Agents use your local Copilot credentials. In the current catalog, Quick research makes three Copilot requests; Research with review and Test planning make three per round and one after approval. Each workflow suggestion makes one. Retries may add requests, and requests may count toward your allowance. Each run shows what its agents reported spending (AI credits for Copilot) per step and in total, and the dashboard adds these up. Figures marked “At least” are incomplete; workflow suggestions and older runs are not included.</p></article>
+            <article><span>04</span><h3>Mind your usage</h3><p>The default harness uses your local Copilot credentials. In the current catalog, Quick research makes three Copilot requests; Research with review and Test planning make three per round and one after approval. Each workflow suggestion makes one. Retries may add requests, and requests may count toward your allowance. Another harness can use a different backend, credentials and billing model. Each run shows reported usage per step and in total; figures marked “At least” are incomplete.</p></article>
           </div>
           <div class="help-end"><div><p class="eyebrow">READY WHEN YOU ARE</p><h2>What will you<br><em>make next?</em></h2></div><a class="help-cta" href="/">Go to Test Factory <span aria-hidden="true">↗</span></a></div>
         </div>
