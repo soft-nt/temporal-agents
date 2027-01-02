@@ -61,9 +61,9 @@ const sidebarOpen = document.querySelector<HTMLButtonElement>("#sidebar-open")!;
 const sidebarClose = document.querySelector<HTMLButtonElement>("#sidebar-close")!;
 const sidebarBackdrop = document.querySelector<HTMLButtonElement>("#sidebar-backdrop")!;
 const workspace = document.querySelector<HTMLElement>(".workspace")!;
+const workspaceMasthead = document.querySelector<HTMLElement>(".workspace-masthead")!;
 const workspaceContent = document.querySelector<HTMLElement>(".workspace-content")!;
 const sidebarCollapse = document.querySelector<HTMLButtonElement>("#sidebar-collapse")!;
-const sidebarExpand = document.querySelector<HTMLButtonElement>("#sidebar-expand")!;
 const activeList = document.querySelector<HTMLOListElement>("#active-list")!;
 const historyList = document.querySelector<HTMLOListElement>("#history-list")!;
 const activeMessage = document.querySelector<HTMLElement>("#active-message")!;
@@ -628,6 +628,7 @@ function setSidebar(open: boolean, restoreFocus = true) {
   sidebarOpen.setAttribute("aria-expanded", String(open));
   sidebarBackdrop.hidden = !open;
   workspaceContent.inert = open;
+  workspaceMasthead.inert = open;
   if (open) {
     sidebar.setAttribute("role", "dialog");
     sidebar.setAttribute("aria-modal", "true");
@@ -842,15 +843,12 @@ sidebarOpen.addEventListener("click", () => setSidebar(true));
 sidebarClose.addEventListener("click", () => setSidebar(false));
 sidebarBackdrop.addEventListener("click", () => setSidebar(false));
 sidebarCollapse.addEventListener("click", () => {
-  workspace.dataset.sidebarCollapsed = "true";
-  sidebarCollapse.setAttribute("aria-expanded", "false");
-  sidebarExpand.setAttribute("aria-expanded", "false");
-  sidebarExpand.focus();
-});
-sidebarExpand.addEventListener("click", () => {
-  workspace.dataset.sidebarCollapsed = "false";
-  sidebarCollapse.setAttribute("aria-expanded", "true");
-  sidebarExpand.setAttribute("aria-expanded", "true");
+  const collapsed = workspace.dataset.sidebarCollapsed !== "true";
+  workspace.dataset.sidebarCollapsed = String(collapsed);
+  sidebarCollapse.setAttribute("aria-expanded", String(!collapsed));
+  const label = collapsed ? "Expand workflow sidebar" : "Collapse workflow sidebar";
+  sidebarCollapse.setAttribute("aria-label", label);
+  sidebarCollapse.title = label;
   sidebarCollapse.focus();
 });
 window.addEventListener("resize", () => {

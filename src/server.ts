@@ -14,6 +14,7 @@ import { createSummaryPdf } from "./pdf.js";
 import { cleanupImageStores, readStoredImage, validWorkflowId } from "./image-store.js";
 import { historyStatuses, listRuns, readRunMetadata, type HistoryStatus } from "./history.js";
 import { LiveMonitor } from "./live-monitor.js";
+import { collectDashboard } from "./dashboard-stats.js";
 
 const port = Number(process.env.PORT ?? 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -100,6 +101,18 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: "100kb" }));
 app.all("/mcp", mcp.handler);
 app.use("/api/test-factory/v1", createApiRouter(runService));
+
+let dashboardRequest: ReturnType<typeof collectDashboard> | undefined;
+app.get("/api/dashboard", async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  try {
+    dashboardRequest ??= withTemporal(collectDashboard).finally(() => { dashboardRequest = undefined; });
+    res.json(await dashboardRequest);
+  } catch (error) {
+    console.error("Could not retrieve dashboard statistics:", error);
+    res.status(503).json({ error: "Could not load statistics. Check that Temporal is running." });
+  }
+});
 
 app.post("/api/agents", async (req, res) => {
   const { message, simulateFailure = false, workflow } = req.body ?? {};

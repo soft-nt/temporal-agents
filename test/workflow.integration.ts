@@ -172,6 +172,13 @@ test("isolated Temporal runs preserve research, retries, human decisions and leg
         assert.deepEqual(filtered.entries.map((entry) => entry.id), [first.workflowId]);
         const failures = await (await fetch(`${base}/api/agents?section=history&status=FAILED`)).json() as { entries: { id: string }[] };
         assert.deepEqual(failures.entries.map((entry) => entry.id), [failed.workflowId]);
+        const dashboardResponse = await fetch(`${base}/api/dashboard`);
+        assert.equal(dashboardResponse.status, 200);
+        assert.equal(dashboardResponse.headers.get("cache-control"), "no-store");
+        const dashboard = await dashboardResponse.json() as { total: number; running: number; completed: number; unsuccessful: number; durationSample: number; partial: boolean };
+        assert.deepEqual([dashboard.total, dashboard.running, dashboard.completed, dashboard.unsuccessful], [5, 1, 3, 1]);
+        assert.equal(dashboard.durationSample, 4);
+        assert.equal(dashboard.partial, false);
         assert.equal((await fetch(`${base}/api/agents?section=history&status=Running`)).status, 400);
         assert.equal((await fetch(`${base}/api/agents?section=active&q=research`)).status, 400);
         assert.equal((await fetch(`${base}/api/agents?limit=0`)).status, 400);
@@ -248,6 +255,9 @@ test("isolated Temporal runs preserve research, retries, human decisions and leg
         assert.deepEqual(quickState.prompts?.map((prompt) => prompt.step).sort(), ["answer", "draft", "quality"]);
         await Worker.runReplayHistory({ workflowsPath }, await quick.fetchHistory(), quick.workflowId);
         assert.equal((await detailOf(quick.workflowId)).workflow, "quick-research");
+        const dashboardWithFactory = await (await fetch(`${base}/api/dashboard`)).json() as { total: number; workflows: { id: string; count: number }[] };
+        assert.equal(dashboardWithFactory.total, 6);
+        assert.equal(dashboardWithFactory.workflows.find((entry) => entry.id === "quick-research")?.count, 1);
         assert.equal((await fetch(`${base}/api/agents/${quick.workflowId}/pdf`)).status, 200);
         assert.equal((await post(`/api/agents/${quick.workflowId}/decision`, { action: "approve", round: 1 })).status, 409);
 

@@ -16,6 +16,7 @@
         Test Factory
       </a>
       <nav class="masthead-actions" aria-label="Main navigation">
+        <a class="text-button" href="/dashboard.html">Dashboard</a>
         <a class="text-button" href="/mcp.html">MCP</a>
         <a class="text-button" href="/">Back to the factory</a>
       </nav>
@@ -133,10 +134,11 @@
         <div class="controls-grid">
           <article><span class="control-icon">↗</span><h3>Explore a step</h3><p>Select a step on the diagram to see its status and output. The diagram shows the steps of the chosen workflow.</p></article>
           <article><span class="control-icon">≋</span><h3>Look inside</h3><p>Expand <strong>Activity</strong> for tool calls and <strong>Agent prompts</strong> for recorded instructions, inputs and allowed tools on new runs.</p></article>
-          <article><span class="control-icon">↺</span><h3>Return to your runs</h3><p>Use the sidebar's <strong>Active</strong> and <strong>History</strong> tabs to switch runs while they continue in the background. Select <strong>Share this session</strong> to bookmark or share its direct link. Search history by question or filter by status; select Next to scan older runs, even if a page has no matches. A warning means some questions could not be searched. Collapse the sidebar for more space, then select <strong>Show workflows</strong> to reopen it. Needs-review runs come first on the visible active page.</p></article>
+          <article><span class="control-icon">↺</span><h3>Return to your runs</h3><p>Use the sidebar's <strong>Active</strong> and <strong>History</strong> tabs to switch runs while they continue in the background. Select <strong>Share this session</strong> to bookmark or share its direct link. Search history by question or filter by status; select Next to scan older runs, even if a page has no matches. A warning means some questions could not be searched. Use the sidebar icon next to Test Factory to hide or reopen the sidebar. Needs-review runs come first on the visible active page.</p></article>
           <article><span class="control-icon">↓</span><h3>Take it with you</h3><p>When the final answer is ready, select <strong>Download PDF</strong>. It is generated on demand; images in local temporary storage may be included.</p></article>
         </div>
         <div class="temporal-note"><span class="temporal-mark">T</span><p><strong>What’s Temporal?</strong> It orchestrates the steps and tracks progress, and holds a run while it waits for your decision. Use <strong>View in Temporal UI</strong> to explore a run’s timeline.</p></div>
+        <div class="temporal-note"><span class="temporal-mark">D</span><p><strong>See the bigger picture.</strong> The <a href="/dashboard.html">dashboard</a> charts retained runs by start date, status and workflow. Median elapsed time covers finished runs, including time waiting for your review. It refreshes every minute while visible and flags incomplete results. The snapshot is shared locally, may change while runs are active, and disappears when the in-memory Temporal server restarts.</p></div>
         <div class="temporal-note"><span class="temporal-mark">M</span><p><strong>Prefer your assistant?</strong> An MCP client on this machine can choose and start a workflow, report progress, answer questions about runs and link back here. It asks you to confirm before approving or revising; if it cannot, decide here. That prompt guards against accidental decisions and is not a security control. Results it reads are handled by that assistant and its model provider.</p></div>
       </section>
 

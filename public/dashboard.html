@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Dashboard — Test Factory</title>
+    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/dashboard.css">
+    <script type="module" src="/assets/dashboard.js"></script>
+  </head>
+  <body class="dashboard-page">
+    <header class="masthead wrap">
+      <a class="brand" href="/">
+        <svg viewBox="0 0 44 24" aria-hidden="true"><path class="brand-top" d="M4 12C14 12 12 4 22 4S30 12 40 12"/><path class="brand-bottom" d="M4 12C14 12 12 20 22 20S30 12 40 12"/><circle cx="5" cy="12" r="4"/><circle class="brand-you" cx="39" cy="12" r="4"/></svg>
+        Test Factory
+      </a>
+      <nav class="masthead-actions" aria-label="Main navigation">
+        <a class="text-button" href="/help.html">How it works</a>
+        <a class="text-button" href="/">Back to the factory</a>
+      </nav>
+    </header>
+    <main class="wrap dashboard">
+      <div class="dashboard-head">
+        <div><p class="dashboard-eyebrow">YOUR FACTORY AT A GLANCE</p><h1>Run <em>dashboard.</em></h1>
+          <p>All runs currently retained by Temporal, including earlier supported workflows.</p></div>
+        <button id="dashboard-refresh" class="secondary-button" type="button">Refresh</button>
+      </div>
+      <p id="dashboard-message" class="dashboard-message" role="status" aria-live="polite">Loading statistics…</p>
+      <div id="dashboard-content" hidden>
+        <section class="summary-grid" aria-label="Run overview">
+          <article class="summary-card"><span>All runs</span><strong id="total">0</strong><small>retained history</small></article>
+          <article class="summary-card summary-running"><span>Running</span><strong id="running">0</strong><small>may include review waits</small></article>
+          <article class="summary-card summary-completed"><span>Completed</span><strong id="completed">0</strong><small>finished successfully</small></article>
+          <article class="summary-card summary-unsuccessful"><span>Unsuccessful</span><strong id="unsuccessful">0</strong><small>failed, cancelled, terminated or timed out</small></article>
+        </section>
+        <div id="dashboard-empty" class="dashboard-empty" hidden>No retained runs yet. Start a workflow to see it here.</div>
+        <div id="dashboard-charts">
+          <section class="dashboard-panel timeline-panel" aria-labelledby="timeline-heading">
+            <div class="panel-heading"><div><p class="dashboard-eyebrow">THE BIG PICTURE</p><h2 id="timeline-heading">Runs over time</h2></div><p id="timeline-note"></p></div>
+            <ol id="timeline" class="timeline-list"></ol>
+          </section>
+          <div class="dashboard-grid">
+            <section class="dashboard-panel" aria-labelledby="status-heading">
+              <p class="dashboard-eyebrow">OUTCOMES</p><h2 id="status-heading">Run status</h2>
+              <p class="panel-note">A snapshot of each run's current status.</p>
+              <ul id="statuses" class="bar-list"></ul>
+            </section>
+            <section class="dashboard-panel" aria-labelledby="workflow-heading">
+              <p class="dashboard-eyebrow">WHAT YOU'RE RUNNING</p><h2 id="workflow-heading">By workflow</h2>
+              <p class="panel-note">Each run counts once.</p>
+              <ul id="workflows" class="bar-list"></ul>
+            </section>
+          </div>
+          <section class="dashboard-panel duration-panel" aria-labelledby="duration-heading">
+            <div><p class="dashboard-eyebrow">FROM START TO FINISH</p><h2 id="duration-heading">Median elapsed time</h2>
+              <p class="panel-note">Wall-clock time for finished runs, including time waiting for human review.</p></div>
+            <div><strong id="duration" class="duration-value">—</strong><p id="duration-note" class="panel-note"></p></div>
+          </section>
+        </div>
+      </div>
+      <p class="dashboard-footnote">Automatically refreshes every minute while visible. Statistics are a best-effort snapshot; Temporal history is erased when its in-memory development server restarts.</p>
+    </main>
+  </body>
+</html>
