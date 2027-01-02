@@ -1,6 +1,9 @@
 import { createFlowMap } from "./flow-map.js";
 import { renderOutput, setContent, setText } from "./browser-dom.js";
-import type { FlowState, HumanDecision, WorkflowType } from "./temporal/types.js";
+import type { FlowState, FlowStep, HumanDecision } from "./temporal/types.js";
+import { findWorkflow, groups, stepsOf, workflowLabel, workflows } from "./workflows/registry.js";
+import type { Step as StepDefinition, WorkflowDefinition } from "./workflows/types.js";
+import { renderPicker, renderSteps } from "./workflow-view.js";
 import {
   createPageState,
   readRun as readBrowserRun,
@@ -12,16 +15,18 @@ import {
 
 const form = document.querySelector<HTMLFormElement>("#workflow-form")!;
 const input = document.querySelector<HTMLTextAreaElement>("#message")!;
-const workflowTypes = Array.from(document.querySelectorAll<HTMLInputElement>('input[name="workflow-type"]'));
-const runWorkflowType = document.querySelector<HTMLElement>("#run-workflow-type")!;
-const getWorkflowType = (): WorkflowType => workflowTypes.find((option) => option.checked)?.value === "research" ? "research" : "simple";
-function setWorkflowType(type: WorkflowType) {
-  workflowTypes.forEach((option) => { option.checked = option.value === type; });
-  runWorkflowType.textContent = type === "simple" ? "Simple · Automatic" : "Research with review";
-}
-const useExample = document.querySelector<HTMLButtonElement>("#use-example")!;
-document.querySelector<HTMLElement>("#example-prompt")!.textContent = input.defaultValue;
-const exampleChips = Array.from(document.querySelectorAll<HTMLButtonElement>(".example-chip"));
+const picker = document.querySelector<HTMLElement>("#workflow-groups")!;
+renderPicker(picker);
+const workflowOptions = Array.from(picker.querySelectorAll<HTMLInputElement>('input[name="workflow"]'));
+const runWorkflow = document.querySelector<HTMLElement>("#run-workflow")!;
+const getWorkflow = () => workflowOptions.find((option) => option.checked)?.value ?? workflows[0].id;
+const examples = document.querySelector<HTMLElement>("#examples")!;
+const dataNote = document.querySelector<HTMLElement>("#data-note")!;
+const suggest = document.querySelector<HTMLButtonElement>("#suggest")!;
+const suggestion = document.querySelector<HTMLElement>("#suggestion")!;
+const suggestionPrompt = document.querySelector<HTMLTextAreaElement>("#suggestion-prompt")!;
+const suggestionStart = document.querySelector<HTMLButtonElement>("#suggestion-start")!;
+const suggestionMessage = document.querySelector<HTMLElement>("#suggestion-message")!;
 const characterCount = document.querySelector<HTMLElement>("#character-count")!;
 const editQuestion = document.querySelector<HTMLButtonElement>("#edit-question")!;
 const flowHeading = document.querySelector<HTMLElement>("#flow-heading")!;
@@ -35,14 +40,22 @@ const loopNote = document.querySelector<HTMLElement>("#loop-note")!;
 const roundHistory = document.querySelector<HTMLDetailsElement>("#round-history")!;
 const roundHistoryCount = document.querySelector<HTMLElement>("#round-history-count")!;
 const roundHistoryList = document.querySelector<HTMLOListElement>("#round-history-list")!;
-const downloadPdf = document.querySelector<HTMLAnchorElement>("#download-pdf")!;
+const downloadPdf = document.createElement("a");
+downloadPdf.id = "download-pdf";
+downloadPdf.className = "download-pdf";
+downloadPdf.textContent = "Download PDF";
+downloadPdf.hidden = true;
 const simulateFailure = document.querySelector<HTMLInputElement>("#simulate-failure")!;
 const humanControls = document.querySelector<HTMLElement>("#human-controls")!;
 const feedback = document.querySelector<HTMLTextAreaElement>("#feedback")!;
 const approve = document.querySelector<HTMLButtonElement>("#approve")!;
 const revise = document.querySelector<HTMLButtonElement>("#revise")!;
 const decisionMessage = document.querySelector<HTMLElement>("#decision-message")!;
-const stops = Array.from(document.querySelectorAll<HTMLButtonElement>(".stop"));
+const map = document.querySelector<HTMLElement>("#map")!;
+const stopList = map.querySelector<HTMLElement>(".stops")!;
+const chapterList = document.querySelector<HTMLElement>(".chapters")!;
+const reviewLinks = document.querySelector<HTMLElement>("#review-links")!;
+const loopLabel = document.querySelector<HTMLElement>("#loop-label")!;
 const sidebar = document.querySelector<HTMLElement>("#workflow-sidebar")!;
 const sidebarOpen = document.querySelector<HTMLButtonElement>("#sidebar-open")!;
 const sidebarClose = document.querySelector<HTMLButtonElement>("#sidebar-close")!;
@@ -67,13 +80,12 @@ const activePanel = document.querySelector<HTMLElement>("#active-panel")!;
 const historyPanel = document.querySelector<HTMLElement>("#history-panel")!;
 const historySearch = document.querySelector<HTMLInputElement>("#history-search")!;
 const historyFilter = document.querySelector<HTMLSelectElement>("#history-filter")!;
-const stopNotes = stops.map((stop) => stop.querySelector<HTMLElement>(".stop-note")!.textContent!);
-const chapters = Array.from(document.querySelectorAll<HTMLElement>(".chapter"));
-const flowMap = createFlowMap(
-  document.querySelector<HTMLElement>("#map")!,
-  stops.map((stop) => stop.querySelector<HTMLElement>(".disc")!),
-  document.querySelector<HTMLElement>("#loop-label")!,
-);
+let shown: WorkflowDefinition | undefined;
+let definitionSteps: StepDefinition[] = [];
+let stops: HTMLButtonElement[] = [];
+let chapters: HTMLElement[] = [];
+const flowMap = createFlowMap(map, loopLabel);
+const unavailable = "Request unavailable";
 const idleStatus = status.textContent!;
 const storageKey = "copilot-agent-flow-run-v4";
 type Step = FlowState["steps"][number];
@@ -88,7 +100,9 @@ type LiveSummary = { id: string; status: string; attention: "review" | "working"
 const pages = createPageState();
 const summaries = new Map<string, LiveSummary>();
 const feedbackDrafts = new Map<string, string>();
-let composeDraft = { text: input.value, simulateFailure: simulateFailure.checked, type: "simple" as WorkflowType };
+let composeDraft = { text: input.value, simulateFailure: simulateFailure.checked, workflow: workflows[0].id };
+let suggestionRequest = 0;
+let suggestedWorkflow: string | undefined;
 let liveSource: EventSource | undefined;
 let liveConnectTimer: ReturnType<typeof setTimeout> | undefined;
 let watchedIds: string | undefined;
@@ -126,24 +140,128 @@ function clearSessionUrl() {
   sessionLink.hidden = true;
 }
 
+function showWorkflow(definition: WorkflowDefinition) {
+  if (shown === definition) return;
+  shown = definition;
+  followed = undefined;
+  definitionSteps = stepsOf(definition);
+  ({ stops, chapters } = renderSteps(definition, stopList, chapterList));
+  chapters.at(-1)!.querySelector("header")!.append(downloadPdf);
+  map.dataset.workflow = definition.id;
+  flowMap.show(definition, stops.map((stop) => stop.querySelector<HTMLElement>(".disc")!));
+  const gate = definitionSteps.findIndex((step) => step.kind === "review");
+  const reviewed = definitionSteps.slice(0, Math.max(gate, 0))
+    .flatMap((step, index) => step.kind === "agent" ? [{ step, index }] : []);
+  reviewLinks.replaceChildren(...reviewed.flatMap(({ step, index }, position) => {
+    const link = document.createElement("button");
+    link.type = "button";
+    link.textContent = step.outputLabel.toLowerCase();
+    link.addEventListener("click", () => selectStep(index, true));
+    const separator = position === 0 ? "Read the " : position === reviewed.length - 1 ? " and the " : ", the ";
+    return [separator, link];
+  }), reviewed.length ? " first." : "");
+  input.placeholder = definition.placeholder;
+  dataNote.textContent = definition.dataNote;
+  const label = document.createElement("span");
+  label.textContent = "Or try";
+  examples.replaceChildren(label, ...definition.examples.map((example) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "example-chip";
+    chip.textContent = example.label;
+    chip.disabled = input.disabled;
+    chip.addEventListener("click", () => {
+      input.value = example.prompt;
+      hideSuggestion();
+      updateCharacterCount();
+      input.focus();
+    });
+    return chip;
+  }));
+}
+
+function setWorkflow(id: string | undefined) {
+  const definition = findWorkflow(id);
+  if (!definition) return;
+  workflowOptions.forEach((option) => { option.checked = option.value === definition.id; });
+  runWorkflow.textContent = workflowLabel(definition);
+  showWorkflow(definition);
+}
+
+function hideSuggestion() {
+  suggestionRequest++;
+  suggestedWorkflow = undefined;
+  suggestion.hidden = true;
+  suggestionMessage.textContent = "";
+  suggest.textContent = "Suggest a workflow";
+  suggest.disabled = input.disabled;
+}
+
+async function requestSuggestion() {
+  const request = input.value.trim();
+  if (!request) {
+    suggestionMessage.textContent = "Describe what you want to do first.";
+    input.focus();
+    return;
+  }
+  hideSuggestion();
+  const current = suggestionRequest;
+  suggest.disabled = true;
+  suggest.textContent = "Choosing a workflow…";
+  try {
+    const response = await fetch("/api/test-factory/v1/suggestions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ request }),
+    });
+    const data = await responseData<{ suggestion: { workflow: string; prompt: string; reason: string } | null; reason?: string }>(response);
+    if (current !== suggestionRequest) return;
+    const definition = findWorkflow(data.suggestion?.workflow);
+    if (!data.suggestion || !definition) {
+      suggestionMessage.textContent = data.reason ?? "No workflow could be suggested. Choose one yourself.";
+      return;
+    }
+    setWorkflow(definition.id);
+    resetFlow();
+    suggestedWorkflow = definition.id;
+    document.querySelector<HTMLElement>("#suggestion-title")!.textContent = workflowLabel(definition);
+    document.querySelector<HTMLElement>("#suggestion-reason")!.textContent = data.suggestion.reason;
+    suggestionPrompt.value = data.suggestion.prompt;
+    suggestion.hidden = false;
+    suggestionStart.focus();
+  } catch (error) {
+    if (current === suggestionRequest) suggestionMessage.textContent = error instanceof Error ? error.message : "Could not suggest a workflow.";
+  } finally {
+    if (current === suggestionRequest) {
+      suggest.disabled = input.disabled;
+      suggest.textContent = "Suggest a workflow";
+    }
+  }
+}
+
 function fitInput() {
   input.style.height = "auto";
-  input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
+  if (form.dataset.mode === "run") {
+    input.style.height = `${Math.min(input.scrollHeight, 150)}px`;
+  } else {
+    input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
+  }
 }
 
 function setMode(mode: "compose" | "run") {
   form.dataset.mode = mode;
   input.readOnly = mode === "run";
-  workflowTypes.forEach((option) => { option.disabled = mode === "run"; });
-  runWorkflowType.hidden = mode !== "run";
+  workflowOptions.forEach((option) => { option.disabled = mode === "run"; });
+  runWorkflow.hidden = mode !== "run";
+  if (mode === "run") hideSuggestion();
   fitInput();
 }
 
 function setBusy(busy: boolean) {
   editQuestion.hidden = busy;
-  send.disabled = useExample.disabled = input.disabled = simulateFailure.disabled = busy;
-  workflowTypes.forEach((option) => { option.disabled = busy || form.dataset.mode === "run"; });
-  exampleChips.forEach((chip) => { chip.disabled = busy; });
+  send.disabled = suggest.disabled = input.disabled = simulateFailure.disabled = busy;
+  workflowOptions.forEach((option) => { option.disabled = busy || form.dataset.mode === "run"; });
+  examples.querySelectorAll<HTMLButtonElement>("button").forEach((chip) => { chip.disabled = busy; });
 }
 
 function updateCharacterCount() {
@@ -152,7 +270,7 @@ function updateCharacterCount() {
 }
 
 function updateHumanControls() {
-  const waiting = latest?.steps[3]?.status === "waiting";
+  const waiting = awaitingReview(latest);
   humanControls.hidden = !waiting;
   if (!waiting) decisionMessage.textContent = "";
   const disabled = !waiting || decisionBusy || submittedRound === latest?.round;
@@ -171,11 +289,11 @@ function describeTool(tool: Tool): (string | Node)[] {
   return [`${verb} `, detail];
 }
 
-function updatePrompts(chapter: HTMLElement, state: FlowState, index: number) {
+function updatePrompts(chapter: HTMLElement, state: FlowState, step: FlowStep) {
   const details = chapter.querySelector<HTMLDetailsElement>(".prompt-details");
   if (!details) return;
-  const prompts = (state.prompts ?? []).filter((prompt) => prompt.step === index);
-  details.hidden = prompts.length === 0 && state.steps[index].status === "pending";
+  const prompts = (state.prompts ?? []).filter((prompt) => prompt.step === step.id);
+  details.hidden = prompts.length === 0 && step.status === "pending";
   const container = details.querySelector<HTMLElement>(".prompt-records")!;
   const signature = JSON.stringify(prompts);
   if (container.dataset.signature === signature) return;
@@ -242,48 +360,51 @@ function renderToolEvent(tool: Tool): HTMLLIElement {
   return item;
 }
 
-function currentActivity(step: Step, index: number): (string | Node)[] {
-  if (step.status === "failed") return ["This step failed. Check the worker logs, then run the question again."];
+const awaitingReview = (state: FlowState | undefined) =>
+  !!state?.steps.some((step) => step.kind === "review" && step.status === "waiting");
+
+function currentActivity(step: Step, definition: StepDefinition): (string | Node)[] {
+  if (step.status === "failed") return ["This step failed. Check the worker logs, then run the request again."];
   if (step.retrying) return ["Waiting to retry after an error."];
   const activeTools = (step.tools ?? []).filter((tool) => tool.status === "running");
   const activeTool = activeTools.at(-1);
   if (activeTool) return [...describeTool(activeTool), activeTools.length > 1 ? ` and ${activeTools.length - 1} more` : ""];
-  return [[
-    "Working on the research draft.",
-    "Reviewing the draft for clarity and completeness.",
-    "Checking claims against available sources.",
-    "",
-    "Preparing the final answer from the draft and reviews.",
-  ][index]];
+  return [`${definition.label} is working.`];
 }
 
-function describeStop(step: Step, index: number): (string | Node)[] {
+function describeStop(step: Step, definition: StepDefinition): (string | Node)[] {
   if (step.retrying) return [`Attempt ${step.attempt} after an error`];
   if (step.status === "running") return step.tools?.some((tool) => tool.status === "running")
-    ? currentActivity(step, index) : [stopNotes[index]];
-  if (step.status === "completed" && index === 3) return [step.output === "Approved" ? "Approved" : "Sent back with notes"];
+    ? currentActivity(step, definition) : [definition.note];
+  if (step.status === "completed" && definition.kind === "review") return [step.output === "Approved" ? "Approved" : "Sent back with notes"];
   if (step.status === "completed" && (step.attempt ?? 1) > 1) return [`Recovered on attempt ${step.attempt}`];
   if (step.status === "completed" && step.tools?.length) {
     return [`${step.tools.length} ${step.tools.length === 1 ? "lookup" : "lookups"}`];
   }
-  return [stopNotes[index]];
+  return [definition.note];
 }
 
-function describeProgress({ round, steps }: FlowState) {
-  const running = steps.map((step) => step.status === "running");
-  if (running[0]) return round > 1 ? "Research is revising the draft with your notes." : "Research is working on the draft.";
-  if (running[1] && running[2]) return "Quality and Sources are reviewing the draft at the same time.";
-  if (running[1]) return steps[2]?.status === "skipped" ? "Quality is reviewing the draft." : "Sources is done. Quality is still reviewing.";
-  if (running[2]) return "Quality is done. Sources is still reviewing.";
-  if (running[4]) return "Writing the final answer.";
-  return "Agents are running...";
+function describeProgress({ workflow, round, steps }: FlowState) {
+  const definition = findWorkflow(workflow);
+  const stage = definition?.stages.find((items) =>
+    items.some((item) => steps.some((step) => step.id === item.id && step.status === "running")));
+  if (!definition || !stage) return "Agents are running...";
+  const labels = (status: string) => stage.filter((item) =>
+    steps.some((step) => step.id === item.id && step.status === status)).map((item) => item.label);
+  const running = labels("running");
+  const done = labels("completed");
+  if (stage === definition.stages[0] && round > 1) return `${running[0]} is revising with your notes.`;
+  if (running.length > 1) return `${running.join(" and ")} are working at the same time.`;
+  if (done.length) return `${done.join(" and ")} done. ${running[0]} is still working.`;
+  if (stage === definition.stages.at(-1)) return `Writing the ${running[0].toLowerCase()}.`;
+  return `${running[0]} is working.`;
 }
 
 function selectStep(index: number, reveal = false) {
   stops.forEach((stop, stopIndex) => stop.setAttribute("aria-pressed", String(stopIndex === index)));
   chapters.forEach((chapter, chapterIndex) => { chapter.hidden = chapterIndex !== index; });
   if (!reveal) return;
-  if (index === 3 && !humanControls.hidden) {
+  if (definitionSteps[index]?.kind === "review" && !humanControls.hidden) {
     humanControls.scrollIntoView({ block: "nearest" });
     return;
   }
@@ -293,24 +414,15 @@ function selectStep(index: number, reveal = false) {
 }
 
 function updateFlow(state: FlowState) {
-  const simple = state.type === "simple";
-  const map = document.querySelector<HTMLElement>("#map")!;
-  map.dataset.type = simple ? "simple" : "research";
-  stops[2].closest("li")!.hidden = simple;
-  stops[3].closest("li")!.hidden = simple;
-  document.querySelector<HTMLElement>("#loop-label")!.hidden = simple;
-  document.querySelector<HTMLElement>("#quality-step .chapter-intro")!.textContent = simple
-    ? "Reviews the draft for clarity, completeness and balance."
-    : "Reads the draft for clarity, completeness and balance, and lists what to improve. It works at the same time as Sources.";
-  document.querySelector<HTMLElement>("#final-step .chapter-intro")!.textContent = simple
-    ? "The final agent combines the draft and quality review into an answer you can download as a PDF."
-    : "After you approve, the last agent combines the draft and both reviews into one answer you can download as a PDF.";
+  const definition = findWorkflow(state.workflow);
+  if (definition) showWorkflow(definition);
   const labels = { pending: "Not started", running: "Working", waiting: "Your turn", completed: "Done", failed: "Failed", skipped: "Skipped" };
   roundLabel.textContent = `Round ${state.round}`;
   const rounds = state.rounds ?? [];
   roundHistory.hidden = rounds.length < 2;
   roundHistoryCount.textContent = `(${rounds.length})`;
-  loopNote.textContent = state.round > 1 ? "Revision feedback in round history" : "Revisions go back to research";
+  loopNote.textContent = state.round > 1 ? "Revision feedback in round history" :
+    `Revisions go back to ${definitionSteps[0].label.toLowerCase()}`;
   if (roundHistoryList.dataset.signature !== JSON.stringify(rounds)) {
     roundHistoryList.replaceChildren(...rounds.map((entry) => {
       const item = document.createElement("li");
@@ -323,25 +435,25 @@ function updateFlow(state: FlowState) {
     }));
     roundHistoryList.dataset.signature = JSON.stringify(rounds);
   }
-  const humanWaiting = state.steps[3]?.status === "waiting";
-  const allComplete = state.steps.every((step) => step.status === "completed" || step.status === "skipped");
-  const failedStep = state.steps.findIndex((step) => step.status === "failed");
-  flowHeading.textContent = allComplete ? "Research complete" :
-    failedStep >= 0 ? "Research needs attention" :
-    humanWaiting ? "Your review is ready" :
-    state.steps.some((step) => step.status === "running") ? "Research in progress" :
+  const steps = definitionSteps.map((item): FlowStep =>
+    state.steps.find((step) => step.id === item.id) ?? { id: item.id, kind: item.kind, status: "pending" });
+  const allComplete = steps.every((step) => step.status === "completed");
+  const failedStep = steps.findIndex((step) => step.status === "failed");
+  flowHeading.textContent = allComplete ? "Run complete" :
+    failedStep >= 0 ? "Run needs attention" :
+    awaitingReview(state) ? "Your review is ready" :
+    steps.some((step) => step.status === "running") ? "Run in progress" :
     "Ready to begin";
-  state.steps.forEach((step, index) => {
+  steps.forEach((step, index) => {
     const stop = stops[index];
     const chapter = chapters[index];
-    if (!stop || !chapter) return;
-    updatePrompts(chapter, state, index);
+    updatePrompts(chapter, state, step);
     for (const element of [stop, chapter]) {
       element.dataset.state = step.status;
       element.dataset.retrying = String(!!step.retrying);
       setText(element.querySelector<HTMLElement>(".step-status")!, step.retrying ? "Retrying" : labels[step.status]);
     }
-    setContent(stop.querySelector<HTMLElement>(".stop-note")!, describeStop(step, index));
+    setContent(stop.querySelector<HTMLElement>(".stop-note")!, describeStop(step, definitionSteps[index]));
     chapter.querySelector<HTMLElement>(".chapter-intro")!.hidden = step.status !== "pending" && step.status !== "waiting";
     const note = chapter.querySelector<HTMLElement>(".retry-note");
     if (note) {
@@ -354,7 +466,7 @@ function updateFlow(state: FlowState) {
     if (activityStatus) {
       const activeTools = (step.tools ?? []).some((tool) => tool.status === "running");
       activityStatus.hidden = step.status === "running" ? activeTools : step.status !== "failed" || !!step.output;
-      if (!activityStatus.hidden) setContent(activityStatus, currentActivity(step, index));
+      if (!activityStatus.hidden) setContent(activityStatus, currentActivity(step, definitionSteps[index]));
     }
     const activityDetails = chapter.querySelector<HTMLDetailsElement>(".activity-details");
     if (activityDetails) {
@@ -379,18 +491,17 @@ function updateFlow(state: FlowState) {
   });
   flowMap.update(state);
   // Open the step that matters when the run moves on, without overriding what the reader picked in between.
+  const waiting = steps.findIndex((step) => step.status === "waiting");
   const next = failedStep >= 0 ? failedStep :
-    state.steps[4]?.status !== "pending" ? 4 :
-    state.steps[3]?.status === "waiting" ? 3 :
-    state.steps[2]?.status === "running" ? 2 :
-    state.steps[1]?.status === "running" ? 1 :
-    0;
+    steps.at(-1)!.status !== "pending" ? steps.length - 1 :
+    waiting >= 0 ? waiting :
+    Math.max(steps.map((step) => step.status).lastIndexOf("running"), 0);
   if (followed !== `${state.round}:${next}`) {
     followed = `${state.round}:${next}`;
     selectStep(next);
   }
   latest = state;
-  if (state.steps[3]?.status !== "waiting" || submittedRound !== state.round) submittedRound = undefined;
+  if (!awaitingReview(state) || submittedRound !== state.round) submittedRound = undefined;
   updateHumanControls();
 }
 
@@ -404,9 +515,11 @@ function resetFlow() {
   submittedRound = undefined;
   followed = undefined;
   feedback.value = "";
-  const simple = getWorkflowType() === "simple";
-  updateFlow({ type: simple ? "simple" : "research", round: 1, steps: Array.from({ length: 5 }, (_, i) =>
-    ({ status: simple && (i === 2 || i === 3) ? "skipped" : "pending" })) });
+  const definition = findWorkflow(getWorkflow())!;
+  updateFlow({
+    workflow: definition.id, round: 1,
+    steps: stepsOf(definition).map(({ id, kind }) => ({ id, kind, status: "pending" })),
+  });
 }
 
 async function responseData<T>(response: Response): Promise<T> {
@@ -423,14 +536,14 @@ async function monitor(id: string, generation: number, reveal: boolean) {
     if (generation !== selection) return;
     if (progress.status === 404) {
       if (form.dataset.mode === "compose") {
-        composeDraft = { text: input.value, simulateFailure: simulateFailure.checked, type: getWorkflowType() };
+        composeDraft = { text: input.value, simulateFailure: simulateFailure.checked, workflow: getWorkflow() };
       } else {
-        if (composeDraft.text === input.defaultValue && !composeDraft.simulateFailure && input.value !== "Research question unavailable") {
-          composeDraft = { text: input.value, simulateFailure: simulateFailure.checked, type: getWorkflowType() };
+        if (composeDraft.text === input.defaultValue && !composeDraft.simulateFailure && input.value !== unavailable) {
+          composeDraft = { text: input.value, simulateFailure: simulateFailure.checked, workflow: getWorkflow() };
         }
         input.value = composeDraft.text;
         simulateFailure.checked = composeDraft.simulateFailure;
-        setWorkflowType(composeDraft.type);
+        setWorkflow(composeDraft.workflow);
       }
       selection++;
       workflowId = undefined;
@@ -448,38 +561,40 @@ async function monitor(id: string, generation: number, reveal: boolean) {
       void loadPage("history", true);
       return;
     }
-    const data = await responseData<{ id?: string; status: string; flow?: FlowState; temporalUrl?: string; prompt?: string; simulateFailure?: boolean; type?: WorkflowType }>(progress);
+    const data = await responseData<{ id?: string; status: string; flow?: FlowState; temporalUrl?: string; prompt?: string; simulateFailure?: boolean; workflow?: string }>(progress);
     if (generation !== selection) return;
     if (first) {
       first = false;
       runId = data.id ?? runId;
       workflowId = runId;
       if (form.dataset.mode === "run") {
-        setWorkflowType(data.type ?? data.flow?.type ?? "research");
+        setWorkflow(data.workflow ?? data.flow?.workflow);
         if (data.prompt) input.value = data.prompt;
         if (typeof data.simulateFailure === "boolean") simulateFailure.checked = data.simulateFailure;
       }
       updateCharacterCount();
-      saveRun({ id: runId, prompt: data.prompt ?? input.value, simulateFailure: data.simulateFailure ?? simulateFailure.checked, type: getWorkflowType() });
+      saveRun({ id: runId, prompt: data.prompt ?? input.value, simulateFailure: data.simulateFailure ?? simulateFailure.checked, workflow: getWorkflow() });
     }
     if (data.temporalUrl) {
       temporalLink.href = data.temporalUrl;
       temporalLink.hidden = false;
     }
+    const answer = data.flow?.steps.at(-1)?.output;
     if (data.flow) {
       updateFlow(data.flow);
       if (reveal) {
         reveal = false;
-        if (data.status === "COMPLETED" && data.flow.steps[4]?.output) selectStep(4, true);
-        else if (data.flow.steps[3]?.status === "waiting") selectStep(3, true);
+        const waiting = data.flow.steps.findIndex((step) => step.status === "waiting");
+        if (data.status === "COMPLETED" && answer) selectStep(definitionSteps.length - 1, true);
+        else if (waiting >= 0) selectStep(waiting, true);
       }
     }
     if (data.status === "COMPLETED") {
-      if (data.flow?.steps[4]?.output) {
+      if (answer) {
         downloadPdf.href = `/api/agents/${encodeURIComponent(id)}/pdf`;
         downloadPdf.hidden = false;
       }
-      setStatus("The final answer is ready to read and download.");
+      setStatus(`The ${definitionSteps.at(-1)!.label.toLowerCase()} is ready to read and download.`);
       return;
     }
     if (data.status !== "RUNNING") {
@@ -487,8 +602,8 @@ async function monitor(id: string, generation: number, reveal: boolean) {
         step.status === "running" || step.status === "waiting" ? { ...step, status: "failed" } : step) });
       throw new Error(`Workflow ${data.status.toLowerCase()}. Check the worker logs.`);
     }
-    setStatus(latest?.steps[3]?.status === "waiting"
-      ? submittedRound === latest.round ? "Decision accepted. Continuing..." : "Read the draft and both reviews, then approve it or ask for changes."
+    setStatus(awaitingReview(latest)
+      ? submittedRound === latest!.round ? "Decision accepted. Continuing..." : "Read the work so far, then approve it or ask for changes."
       : data.flow ? describeProgress(data.flow) : "Waiting for the worker...");
     await new Promise((resolve) => setTimeout(resolve, 1000));
     if (generation !== selection) return;
@@ -504,7 +619,7 @@ async function track(id: string, generation: number, reveal = false) {
 }
 
 function rememberDrafts() {
-  if (form.dataset.mode === "compose") composeDraft = { text: input.value, simulateFailure: simulateFailure.checked, type: getWorkflowType() };
+  if (form.dataset.mode === "compose") composeDraft = { text: input.value, simulateFailure: simulateFailure.checked, workflow: getWorkflow() };
   if (workflowId) feedbackDrafts.set(workflowId, feedback.value);
 }
 
@@ -532,17 +647,17 @@ function openRun(run: HistoryEntry | SavedRun, reveal = false) {
   rememberDrafts();
   const generation = ++selection;
   workflowId = run.id;
-  setWorkflowType(run.type === "simple" ? "simple" : "research");
+  setWorkflow("type" in run ? run.type : (run as SavedRun).workflow);
   resetFlow();
   setSessionUrl(run.id);
   feedback.value = feedbackDrafts.get(run.id) ?? "";
   downloadPdf.hidden = true;
-  input.value = run.prompt ?? "Research question unavailable";
+  input.value = run.prompt ?? unavailable;
   simulateFailure.checked = run.simulateFailure ?? false;
   updateCharacterCount();
   setBusy(false);
   setMode("run");
-  saveRun({ id: run.id, prompt: input.value, simulateFailure: simulateFailure.checked, type: getWorkflowType() });
+  saveRun({ id: run.id, prompt: input.value, simulateFailure: simulateFailure.checked, workflow: getWorkflow() });
   setStatus("Reconnecting to workflow...");
   document.querySelectorAll<HTMLButtonElement>(".history-list button").forEach((button) => {
     button.setAttribute("aria-current", String(button.dataset.id === run.id));
@@ -564,12 +679,13 @@ function renderPage(section: "active" | "history") {
     const item = document.createElement("li");
     const button = document.createElement("button");
     button.type = "button";
-    button.disabled = !!run.type && run.type !== "research" && run.type !== "simple";
+    const definition = findWorkflow(run.type);
+    button.disabled = !!run.type && run.type !== "unknown" && !definition;
     button.dataset.id = run.id;
     button.setAttribute("aria-current", String(run.id === workflowId));
     const title = document.createElement("span");
     title.className = "history-title";
-    title.textContent = run.prompt || "Research question unavailable";
+    title.textContent = run.prompt || unavailable;
     if (run.prompt) button.title = run.prompt;
     const meta = document.createElement("span");
     meta.className = "history-meta";
@@ -588,7 +704,8 @@ function renderPage(section: "active" | "history") {
     badge.textContent = label;
     const date = run.startedAt && !Number.isNaN(Date.parse(run.startedAt))
       ? new Date(run.startedAt).toLocaleDateString() : "";
-    meta.append(badge, document.createTextNode(`${run.type === "simple" ? "Simple" : run.type === "research" || !run.type ? "Research" : "Workflow"}${date ? ` · ${date}` : ""}`));
+    const kind = definition ? `${groups[definition.group] ?? definition.group} · ${definition.title}` : "Workflow";
+    meta.append(badge, document.createTextNode(`${kind}${date ? ` · ${date}` : ""}`));
     button.append(title, meta);
     button.addEventListener("click", () => openRun(run, true));
     item.append(button);
@@ -702,7 +819,7 @@ async function fallbackRefresh() {
         const data = await responseData<{ status: string; flow?: FlowState }>(await fetch(`/api/agents/${encodeURIComponent(entry.id)}`));
         if (generation !== fallbackGeneration) return;
         summaries.set(entry.id, { id: entry.id, status: data.status, stale: false,
-          attention: !data.flow ? "unknown" : data.flow.steps[3]?.status === "waiting" ? "review" : "working" });
+          attention: !data.flow ? "unknown" : awaitingReview(data.flow) ? "review" : "working" });
       } catch {
         if (generation === fallbackGeneration) summaries.set(entry.id, { id: entry.id, status: entry.status, attention: "unknown", stale: true });
       }
@@ -806,13 +923,9 @@ window.setInterval(() => {
 void loadPage("active");
 void loadPage("history");
 
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const prompt = input.value.trim();
-  if (!prompt) return;
+async function startRun(prompt: string, selected: string) {
   const failureSetting = simulateFailure.checked;
-  const selectedType = getWorkflowType();
-  composeDraft = { text: input.value, simulateFailure: failureSetting, type: selectedType };
+  composeDraft = { text: input.value, simulateFailure: failureSetting, workflow: selected };
   const generation = ++selection;
   setBusy(true);
   setMode("run");
@@ -827,17 +940,17 @@ form.addEventListener("submit", async (event) => {
     const response = await fetch("/api/agents", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: prompt, simulateFailure: failureSetting, research: true, type: selectedType }),
+      body: JSON.stringify({ message: prompt, simulateFailure: failureSetting, workflow: selected }),
     });
     const started = await responseData<{ workflowId: string }>(response);
     if (composeDraft.text.trim() === prompt && composeDraft.simulateFailure === failureSetting) {
-      composeDraft = { text: input.defaultValue, simulateFailure: false, type: selectedType };
+      composeDraft = { text: input.defaultValue, simulateFailure: false, workflow: selected };
     }
     void loadPage("active", true);
     if (generation !== selection) return;
     workflowId = started.workflowId;
     setSessionUrl(workflowId);
-    saveRun({ id: workflowId, prompt, simulateFailure: failureSetting, type: selectedType });
+    saveRun({ id: workflowId, prompt, simulateFailure: failureSetting, workflow: selected });
     setBusy(false);
     await track(workflowId, generation);
   } catch (error) {
@@ -847,17 +960,38 @@ form.addEventListener("submit", async (event) => {
     setMode("compose");
     status.scrollIntoView({ block: "nearest" });
   }
+}
+
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const prompt = input.value.trim();
+  if (prompt) void startRun(prompt, getWorkflow());
+});
+
+suggest.addEventListener("click", () => void requestSuggestion());
+suggestionStart.addEventListener("click", () => {
+  const prompt = suggestionPrompt.value.trim();
+  if (!prompt || !suggestedWorkflow) return;
+  const selected = suggestedWorkflow;
+  input.value = prompt;
+  setWorkflow(selected);
+  updateCharacterCount();
+  void startRun(prompt, selected);
+});
+document.querySelector<HTMLButtonElement>("#suggestion-dismiss")!.addEventListener("click", () => {
+  hideSuggestion();
+  input.focus();
 });
 
 async function submitDecision(action: HumanDecision["action"]) {
-  if (!workflowId || latest?.steps[3]?.status !== "waiting" || decisionBusy || submittedRound === latest.round) return;
+  if (!workflowId || !awaitingReview(latest) || decisionBusy || submittedRound === latest!.round) return;
   const text = feedback.value.trim();
   if (action === "revise" && !text) {
     decisionMessage.textContent = "Describe what should change before requesting a revision.";
     feedback.focus();
     return;
   }
-  const round = latest.round;
+  const round = latest!.round;
   const id = workflowId;
   const generation = selection;
   decisionBusy = true;
@@ -890,13 +1024,13 @@ approve.addEventListener("click", () => void submitDecision("approve"));
 revise.addEventListener("click", () => void submitDecision("revise"));
 feedback.addEventListener("input", () => { decisionMessage.textContent = ""; });
 
-stops.forEach((stop, index) => stop.addEventListener("click", () => selectStep(index, true)));
-document.querySelectorAll<HTMLButtonElement>("[data-open-step]").forEach((link) => {
-  link.addEventListener("click", () => selectStep(Number(link.dataset.openStep), true));
+stopList.addEventListener("click", (event) => {
+  const stop = (event.target as Element).closest<HTMLButtonElement>(".stop");
+  if (stop) selectStep(stops.indexOf(stop), true);
 });
 
 editQuestion.addEventListener("click", () => {
-  composeDraft = { text: input.value, simulateFailure: simulateFailure.checked, type: getWorkflowType() };
+  composeDraft = { text: input.value, simulateFailure: simulateFailure.checked, workflow: getWorkflow() };
   selection++;
   workflowId = undefined;
   saveRun();
@@ -907,23 +1041,6 @@ editQuestion.addEventListener("click", () => {
   document.querySelectorAll<HTMLButtonElement>(".history-list button").forEach((button) => button.setAttribute("aria-current", "false"));
   setStatus(idleStatus);
   input.focus();
-});
-
-useExample.addEventListener("click", () => {
-  input.value = input.defaultValue;
-  updateCharacterCount();
-  input.focus();
-});
-
-exampleChips.forEach((chip) => {
-  if (chip === useExample) return;
-  chip.addEventListener("click", () => {
-    const prompt = chip.dataset.prompt;
-    if (!prompt) return;
-    input.value = prompt;
-    updateCharacterCount();
-    input.focus();
-  });
 });
 
 reset.addEventListener("click", () => {
@@ -937,18 +1054,23 @@ reset.addEventListener("click", () => {
   setMode("compose");
   updateCharacterCount();
   simulateFailure.checked = composeDraft.simulateFailure;
-  setWorkflowType(composeDraft.type);
+  setWorkflow(composeDraft.workflow);
   resetFlow();
   setBusy(false);
+  hideSuggestion();
   document.querySelectorAll<HTMLButtonElement>(".history-list button").forEach((button) => button.setAttribute("aria-current", "false"));
   if (sidebar.dataset.open === "true") setSidebar(false);
   setStatus(idleStatus);
   input.focus();
 });
 
-input.addEventListener("input", updateCharacterCount);
-workflowTypes.forEach((option) => option.addEventListener("change", () => {
-  setWorkflowType(getWorkflowType());
+input.addEventListener("input", () => {
+  hideSuggestion();
+  updateCharacterCount();
+});
+workflowOptions.forEach((option) => option.addEventListener("change", () => {
+  hideSuggestion();
+  setWorkflow(getWorkflow());
   resetFlow();
 }));
 window.addEventListener("resize", fitInput);
@@ -963,13 +1085,13 @@ input.addEventListener("keydown", (event) => {
 
 const saved = readRun();
 updateCharacterCount();
-setWorkflowType(getWorkflowType());
+setWorkflow(getWorkflow());
 resetFlow();
 const linked = new URLSearchParams(window.location.search).get("run");
 const pathSession = window.location.pathname.match(/^\/session\/([\w-]{1,200})\/?$/)?.[1];
 const sessionId = pathSession ?? (linked && /^[\w-]{1,200}$/.test(linked) ? linked : undefined);
 if (sessionId) {
-  openRun(saved?.id === sessionId ? saved : { id: sessionId, prompt: "Research question unavailable", simulateFailure: false }, true);
+  openRun(saved?.id === sessionId ? saved : { id: sessionId, prompt: unavailable, simulateFailure: false }, true);
   if (!pathSession) setSessionUrl(sessionId, true);
 } else if (saved) {
   openRun(saved);

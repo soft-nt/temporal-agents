@@ -25,7 +25,7 @@ test("a permanent session link opens that run instead of the saved one", async (
     },
     EventSource: MockEventSource,
     location: { origin: "http://127.0.0.1:3000" },
-    ResizeObserver: class { observe() {} },
+    ResizeObserver: class { observe() {} disconnect() {} },
     marked: { parse: (text: string) => text },
     DOMPurify: { sanitize: () => document.createDocumentFragment() },
   });
@@ -36,7 +36,7 @@ test("a permanent session link opens that run instead of the saved one", async (
     const url = String(input);
     requested.push(url);
     const body = url.startsWith("/api/agents?") ? { entries: [] } :
-      { status: "FAILED", type: "simple", prompt: "Linked question" };
+      { status: "FAILED", workflow: "quick-research", prompt: "Linked question" };
     return new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
   }) as typeof fetch;
   await import("../src/chat.js");

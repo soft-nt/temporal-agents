@@ -25,6 +25,9 @@ test("isolated Temporal runs preserve research, retries, human decisions and leg
     stop: async () => {},
     async execute(input) {
       calls.push(input);
+      if (input.prompt.startsWith("Available workflows:")) {
+        return JSON.stringify({ workflow: "test-plan", prompt: "Plan login tests", reason: "Testing" });
+      }
       for (const tool of input.tools.filter((item) => item.name.startsWith("fake_"))) {
         await tool.handler({ query: "test" }, { toolCallId: `call-${tool.name}` });
       }
@@ -130,9 +133,9 @@ test("isolated Temporal runs preserve research, retries, human decisions and leg
         found.push(...page.entries);
         token = page.nextPageToken;
       } while (token);
-      assert.deepEqual(found.map((run) => run.id), [second.workflowId, first.workflowId, failed.workflowId]);
-      assert.deepEqual(found.map((run) => run.prompt), ["second research", "first research", "fail-search"]);
-      assert.deepEqual(found.map((run) => run.status), ["RUNNING", "COMPLETED", "FAILED"]);
+      assert.deepEqual(found.map((run) => run.id), [second.workflowId, first.workflowId, failed.workflowId, legacy.workflowId, research.workflowId]);
+      assert.deepEqual(found.map((run) => run.prompt), ["second research", "first research", "fail-search", "legacy", "topic"]);
+      assert.deepEqual(found.map((run) => run.status), ["RUNNING", "COMPLETED", "FAILED", "COMPLETED", "COMPLETED"]);
       assert.equal((await readRunMetadata(env.client, first.workflowId)).prompt, "first research");
       assert.deepEqual(await readRunMetadata(env.client, `copilot-v4-${randomUUID()}`), {});
       assert.equal((await second.query<FlowState>("flowState")).steps[3].status, "waiting");
@@ -162,7 +165,7 @@ test("isolated Temporal runs preserve research, retries, human decisions and leg
         const active = await (await fetch(`${base}/api/agents?section=active`)).json() as { entries: { id: string }[] };
         assert.deepEqual(active.entries.map((entry) => entry.id), [second.workflowId]);
         const history = await (await fetch(`${base}/api/agents?section=history`)).json() as { entries: { id: string }[] };
-        assert.deepEqual(history.entries.map((entry) => entry.id), [first.workflowId, failed.workflowId]);
+        assert.deepEqual(history.entries.map((entry) => entry.id), [first.workflowId, failed.workflowId, legacy.workflowId, research.workflowId]);
         const search = await (await fetch(`${base}/api/agents?section=history&limit=1&q=FAIL`)).json() as { entries: { id: string }[] };
         assert.deepEqual(search.entries.map((entry) => entry.id), [failed.workflowId]);
         const filtered = await (await fetch(`${base}/api/agents?section=history&status=COMPLETED&q=research`)).json() as { entries: { id: string }[] };
@@ -223,44 +226,68 @@ test("isolated Temporal runs preserve research, retries, human decisions and leg
         await waitForSummary((summary) => summary.status === "COMPLETED");
         abortEvents.abort();
 
-        const simpleStart = await fetch(`${base}/api/agents`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Origin: base },
-          body: JSON.stringify({ message: "simple topic", type: "simple", simulateFailure: true }),
+        const post = (path: string, body: unknown) => fetch(`${base}${path}`, {
+          method: "POST", headers: { "Content-Type": "application/json", Origin: base }, body: JSON.stringify(body),
         });
-        assert.equal(simpleStart.status, 202);
-        const { workflowId: simpleId } = await simpleStart.json() as { workflowId: string };
-        const simpleHandle = env.client.workflow.getHandle(simpleId);
-        const simple = await simpleHandle.result() as FlowState;
-        assert.equal(simple.type, "simple");
-        assert.deepEqual(simple.steps.map((step) => step.status), ["completed", "completed", "skipped", "skipped", "completed"]);
-        assert.equal(simple.steps[1].attempt, 2);
-        assert.match(simple.steps[4].output!, /no separate factual review/);
-        assert.ok(simple.steps[0].tools?.some((tool) => tool.name === "wikipedia_search"));
-        assert.deepEqual(simple.prompts?.map((prompt) => prompt.step).sort(), [0, 1, 4]);
-        const simpleCalls = calls.filter((call) => call.prompt.includes("simple topic"));
-        assert.equal(simpleCalls.length, 3);
-        assert.ok(simpleCalls[2].instructions.includes("no separate factual review"));
-        assert.ok(!simpleCalls.some((call) => call.prompt.includes("Factual review:")));
-        await Worker.runReplayHistory({ workflowsPath }, await simpleHandle.fetchHistory(), simpleId);
-        const simpleDetail = await (await fetch(`${base}/api/agents/${simpleId}?metadata=1`)).json() as { type: string; flow: FlowState };
-        assert.equal(simpleDetail.type, "simple");
-        assert.equal(simpleDetail.flow.steps[4].status, "completed");
-        assert.equal((await fetch(`${base}/api/agents/${simpleId}/pdf`)).status, 200);
-        assert.equal((await fetch(`${base}/api/agents/${simpleId}/decision`, {
-          method: "POST", headers: { "Content-Type": "application/json", Origin: base },
-          body: JSON.stringify({ action: "approve", round: 1 }),
-        })).status, 409);
-        const simpleHistory = await (await fetch(`${base}/api/agents?section=history&q=simple`)).json() as { entries: { id: string; type: string }[] };
-        assert.ok(simpleHistory.entries.some((entry) => entry.id === simpleId && entry.type === "simple"));
-        assert.equal((await fetch(`${base}/api/agents`, {
-          method: "POST", headers: { "Content-Type": "application/json", Origin: base },
-          body: JSON.stringify({ message: "topic", type: "unknown" }),
-        })).status, 400);
-        const simpleFailure = await env.client.workflow.start("simpleAgentFlowWorkflow", {
-          taskQueue: queue, workflowId: `copilot-v4-${randomUUID()}`, args: ["fail-search", false],
+        const start = async (message: string, workflow: string, simulateFailure = false) => {
+          const response = await post("/api/agents", { message, workflow, simulateFailure });
+          assert.equal(response.status, 202);
+          return env.client.workflow.getHandle((await response.json() as { workflowId: string }).workflowId);
+        };
+        const detailOf = async (id: string) =>
+          await (await fetch(`${base}/api/agents/${id}?metadata=1`)).json() as { workflow: string; flow: FlowState };
+        const statuses = (flow: FlowState) => flow.steps.map((step) => `${step.id}:${step.status}`);
+
+        // Without a gate, with a retried review.
+        const quick = await start("quick topic", "quick-research", true);
+        const quickState = await quick.result() as FlowState;
+        assert.deepEqual(statuses(quickState), ["draft:completed", "quality:completed", "answer:completed"]);
+        assert.equal(quickState.steps[1].attempt, 2);
+        assert.match(quickState.steps[2].output!, /no separate factual review/);
+        assert.ok(quickState.steps[0].tools?.some((tool) => tool.name === "wikipedia_search"));
+        assert.deepEqual(quickState.prompts?.map((prompt) => prompt.step).sort(), ["answer", "draft", "quality"]);
+        await Worker.runReplayHistory({ workflowsPath }, await quick.fetchHistory(), quick.workflowId);
+        assert.equal((await detailOf(quick.workflowId)).workflow, "quick-research");
+        assert.equal((await fetch(`${base}/api/agents/${quick.workflowId}/pdf`)).status, 200);
+        assert.equal((await post(`/api/agents/${quick.workflowId}/decision`, { action: "approve", round: 1 })).status, 409);
+
+        // Parallel reviews, a gate and a revision, without tools.
+        const plan = await start("login feature", "test-plan");
+        const waitingPlan = await waitForReview(plan, 1);
+        assert.deepEqual(statuses(waitingPlan),
+          ["draft:completed", "coverage:completed", "risk:completed", "review:waiting", "answer:pending"]);
+        assert.equal((await post(`/api/agents/${plan.workflowId}/decision`, { action: "revise", round: 1, feedback: "Add lockout" })).status, 200);
+        await waitForReview(plan, 2);
+        assert.equal((await post(`/api/agents/${plan.workflowId}/decision`, { action: "approve", round: 2 })).status, 200);
+        await plan.result();
+        const planCalls = calls.filter((call) => call.prompt.startsWith("User request:\nlogin feature"));
+        assert.equal(planCalls.length, 7);
+        assert.ok(planCalls.every((call) => call.availableTools.length === 0));
+        assert.ok(planCalls[3].prompt.includes("Risk review:") && planCalls[3].prompt.includes("Human feedback:\nAdd lockout"));
+        await Worker.runReplayHistory({ workflowsPath }, await plan.fetchHistory(), plan.workflowId);
+
+        const failedSearch = await start("fail-search", "quick-research");
+        await assert.rejects(failedSearch.result(), /Workflow execution failed/);
+
+        const routed = await post("/api/test-factory/v1/suggestions", { request: "can you test login?" });
+        assert.equal((await routed.json() as { suggestion: { workflow: string } }).suggestion.workflow, "test-plan");
+
+        const historyEntries = await (await fetch(`${base}/api/agents?section=history&limit=50`)).json() as { entries: { id: string; type: string }[] };
+        assert.equal(historyEntries.entries.find((entry) => entry.id === plan.workflowId)?.type, "test-plan");
+        assert.ok(!historyEntries.entries.some((entry) => entry.id.startsWith("route-")));
+        assert.equal((await post("/api/agents", { message: "topic", workflow: "unknown" })).status, 400);
+
+        // Frozen workflows stay readable under their registry ids.
+        const simple = await env.client.workflow.start("simpleAgentFlowWorkflow", {
+          taskQueue: queue, workflowId: `copilot-v4-${randomUUID()}`, args: ["simple topic", false],
         });
-        await assert.rejects(simpleFailure.result(), /Workflow execution failed/);
+        await simple.result();
+        await Worker.runReplayHistory({ workflowsPath }, await simple.fetchHistory(), simple.workflowId);
+        const simpleDetail = await detailOf(simple.workflowId);
+        assert.equal(simpleDetail.workflow, "quick-research");
+        assert.deepEqual(statuses(simpleDetail.flow), ["draft:completed", "quality:completed", "answer:completed"]);
+        assert.deepEqual(simpleDetail.flow.prompts?.map((prompt) => prompt.step).sort(), ["answer", "draft", "quality"]);
+        assert.equal((await fetch(`${base}/api/agents/${simple.workflowId}/pdf`)).status, 200);
       } finally {
         server.kill("SIGTERM");
         await once(server, "exit");

@@ -1,5 +1,5 @@
 import type { Client } from "@temporalio/client";
-import { workflowAdapter } from "./workflow-adapters.js";
+import { needsReview, workflowAdapter } from "./workflow-adapters.js";
 
 export type LiveSummary = {
   id: string;
@@ -96,8 +96,8 @@ export class LiveMonitor {
         let attention: LiveSummary["attention"] = "unknown";
         if (description.status.name === "RUNNING") {
           try {
-            const flow = await client.connection.withDeadline(Date.now() + 3000, () => handle.query<unknown>("flowState"));
-            attention = adapter.attention(flow);
+            const flow = adapter.normalize(await client.connection.withDeadline(Date.now() + 3000, () => handle.query<unknown>("flowState")));
+            attention = !flow ? "unknown" : needsReview(flow) ? "review" : "working";
           } catch {
             attention = "unknown";
           }

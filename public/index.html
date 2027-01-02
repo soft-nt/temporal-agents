@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Research Room</title>
+    <title>Test Factory</title>
     <link rel="preload" href="/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/fonts/literata-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/style.css">
@@ -20,7 +20,7 @@
           <button id="sidebar-close" class="sidebar-close" type="button" aria-label="Close workflow navigation">×</button>
         </div>
         <button id="reset" class="sidebar-new" type="button">+ New workflow</button>
-        <p class="sidebar-note">Research continues when you switch. Runs are shared on this local app.</p>
+        <p class="sidebar-note">Runs continue when you switch. They are shared on this local app.</p>
         <div class="sidebar-toolbar">
           <span id="live-status" role="status" aria-live="polite">Loading workflows...</span>
           <button id="history-refresh" class="text-button" type="button">Refresh</button>
@@ -64,7 +64,7 @@
       <button id="sidebar-expand" class="sidebar-expand text-button" type="button" aria-controls="workflow-sidebar" aria-expanded="true">Show workflows</button>
       <a class="brand" href="/">
         <svg viewBox="0 0 44 24" aria-hidden="true"><path class="brand-top" d="M4 12C14 12 12 4 22 4S30 12 40 12"/><path class="brand-bottom" d="M4 12C14 12 12 20 22 20S30 12 40 12"/><circle cx="5" cy="12" r="4"/><circle class="brand-you" cx="39" cy="12" r="4"/></svg>
-        Research Room
+        Test Factory
       </a>
       <nav class="masthead-actions" aria-label="Main navigation">
         <a class="text-button" href="/help.html">How it works</a>
@@ -74,47 +74,40 @@
 
     <main>
       <form id="workflow-form" class="ask wrap" data-mode="compose">
-        <h1>What do you want to understand?</h1>
-        <p class="lead">Copilot agents search Wikipedia, draft a cited answer and review it.</p>
-        <fieldset class="workflow-picker">
-          <legend>Choose your workflow</legend>
-          <div class="workflow-options">
-            <label class="workflow-option">
-              <input type="radio" name="workflow-type" value="simple" checked>
-              <span class="workflow-option-content">
-                <span class="workflow-option-title">Simple <span class="workflow-option-tag">Automatic</span></span>
-                <span class="workflow-option-description">Research and quality review, then a final answer. No separate fact-check or approval.</span>
-              </span>
-            </label>
-            <label class="workflow-option">
-              <input type="radio" name="workflow-type" value="research">
-              <span class="workflow-option-content">
-                <span class="workflow-option-title">Research with review <span class="workflow-option-tag">Your decision</span></span>
-                <span class="workflow-option-description">Adds a Wikipedia-based source review and pauses for your approval or revision.</span>
-              </span>
-            </label>
-          </div>
-        </fieldset>
-        <p id="run-workflow-type" class="run-workflow-type" hidden></p>
-        <label class="sr-only" for="message">Research question</label>
-        <textarea id="message" rows="2" maxlength="12000" placeholder="Ask a clear, focused research question" required>Summarize the Apollo 11 mission, including the key events of the flight and its scientific and historical impact. Cite reliable sources.</textarea>
+        <h1>What do you want to do?</h1>
+        <p class="lead">Describe your goal, then pick a workflow or let an agent suggest one. Copilot agents do the steps and you keep the final say.</p>
+        <p id="run-workflow" class="run-workflow-type" hidden></p>
+        <label class="sr-only" for="message">Your request</label>
+        <textarea id="message" rows="2" maxlength="12000" placeholder="Describe what you want to get done" required></textarea>
         <button id="edit-question" class="text-button" type="button" hidden>Edit and run again</button>
+        <fieldset class="workflow-picker">
+          <legend>Choose a workflow</legend>
+          <div id="workflow-groups"></div>
+        </fieldset>
         <div class="ask-actions">
-          <button id="send" class="primary-button" type="submit">Start research</button>
-          <p class="examples">
-            <span>Or try</span>
-            <button id="use-example" class="example-chip" type="button">Apollo 11</button>
-            <button class="example-chip" type="button" data-prompt="Explain how photographs of Earth from space influenced environmental awareness. Summarize key missions and cite reliable sources.">Earth observation</button>
-            <button class="example-chip" type="button" data-prompt="Summarize the history of the World Wide Web, including its origins, major standards, and social impact. Cite reliable sources.">The World Wide Web</button>
-          </p>
+          <button id="send" class="primary-button" type="submit">Start workflow</button>
+          <button id="suggest" class="secondary-button" type="button" title="Uses one extra Copilot request">Suggest a workflow</button>
+          <p id="examples" class="examples"></p>
           <p class="typing-hint"><span id="character-count">0 / 12,000</span><span class="key-hint">Shift+Enter for a new line</span></p>
         </div>
-        <span id="example-prompt" hidden></span>
+        <p class="suggest-hint">Suggesting uses one extra Copilot request. Nothing starts until you confirm.</p>
+        <p id="suggestion-message" class="suggestion-message" role="status"></p>
+        <section id="suggestion" class="suggestion" aria-labelledby="suggestion-title" hidden>
+          <p class="suggestion-eyebrow">Suggested workflow</p>
+          <h2 id="suggestion-title"></h2>
+          <p id="suggestion-reason"></p>
+          <label for="suggestion-prompt">Prompt to run. Edit it if you like.</label>
+          <textarea id="suggestion-prompt" rows="4" maxlength="12000"></textarea>
+          <div class="suggestion-actions">
+            <button id="suggestion-start" class="primary-button" type="button">Start this workflow</button>
+            <button id="suggestion-dismiss" class="text-button" type="button">Dismiss</button>
+          </div>
+        </section>
         <div class="fine-print">
-          <p>New runs search English Wikipedia. Queries and article titles are sent to Wikimedia; older runs may use You.com. Do not include sensitive information.</p>
+          <p id="data-note"></p>
           <details class="demo-options">
             <summary>Demo options</summary>
-            <label><input type="checkbox" id="simulate-failure"> Simulate a quality-review failure and retry</label>
+            <label><input type="checkbox" id="simulate-failure"> Simulate a review-step failure and retry</label>
           </details>
         </div>
       </form>
@@ -129,39 +122,8 @@
           </div>
           <div id="map" class="map">
             <svg aria-hidden="true"></svg>
-            <p id="loop-label" class="loop-label"><strong id="round">Round 1</strong> <span id="loop-note">Revisions go back to research</span></p>
-            <ol class="stops">
-              <li class="stop-research">
-                <button class="stop" type="button" data-state="pending" aria-pressed="true" aria-controls="research-step">
-                  <span class="disc" aria-hidden="true">Q</span>
-                  <span class="stop-text"><span class="stop-name">Research</span> <span class="step-status">Not started</span> <span class="stop-note">Searches and drafts</span></span>
-                </button>
-              </li>
-              <li class="stop-quality">
-                <button class="stop" type="button" data-state="pending" aria-pressed="false" aria-controls="quality-step">
-                  <span class="disc" aria-hidden="true">¶</span>
-                  <span class="stop-text"><span class="stop-name">Quality</span> <span class="step-status">Not started</span> <span class="stop-note">Clarity and completeness</span></span>
-                </button>
-              </li>
-              <li class="stop-sources">
-                <button class="stop" type="button" data-state="pending" aria-pressed="false" aria-controls="factual-step">
-                  <span class="disc" aria-hidden="true">[1]</span>
-                  <span class="stop-text"><span class="stop-name">Sources</span> <span class="step-status">Not started</span> <span class="stop-note">Claims and citations</span></span>
-                </button>
-              </li>
-              <li class="stop-you">
-                <button class="stop" type="button" data-state="pending" aria-pressed="false" aria-controls="decision-step">
-                  <span class="disc" aria-hidden="true">You</span>
-                  <span class="stop-text"><span class="stop-name">Your review</span> <span class="step-status">Not started</span> <span class="stop-note">Approve or revise</span></span>
-                </button>
-              </li>
-              <li class="stop-final">
-                <button class="stop" type="button" data-state="pending" aria-pressed="false" aria-controls="final-step">
-                  <span class="disc" aria-hidden="true">A</span>
-                  <span class="stop-text"><span class="stop-name">Final answer</span> <span class="step-status">Not started</span> <span class="stop-note">Cited and downloadable</span></span>
-                </button>
-              </li>
-            </ol>
+            <p id="loop-label" class="loop-label"><strong id="round">Round 1</strong> <span id="loop-note"></span></p>
+            <ol class="stops"></ol>
           </div>
           <details id="round-history" class="round-history" hidden>
             <summary>Round history <span id="round-history-count"></span></summary>
@@ -171,63 +133,11 @@
       </section>
 
       <section class="reading wrap" aria-label="Selected step">
-        <div class="chapters">
-          <article id="research-step" class="chapter chapter-research" data-state="pending">
-            <header><h3>Research</h3><p class="step-status">Not started</p></header>
-            <div class="chapter-body">
-              <p class="chapter-intro">Searches Wikipedia, reads the relevant articles and writes a cited first draft. The draft appears here.</p>
-              <p class="activity-status" hidden></p>
-              <details class="activity-details" hidden><summary><span class="activity-summary"><span>Activity <span class="activity-count"></span></span><span class="activity-current" hidden></span></span></summary><ol class="tool-events" aria-label="Research agent activity"></ol></details>
-              <details class="prompt-details" hidden><summary>Agent prompts</summary><div class="prompt-records"></div></details>
-              <div class="step-output"></div>
-            </div>
-          </article>
-          <article id="quality-step" class="chapter chapter-quality" data-state="pending" hidden>
-            <header><h3>Quality</h3><p class="step-status">Not started</p></header>
-            <div class="chapter-body">
-              <p class="chapter-intro">Reads the draft for clarity, completeness and balance, and lists what to improve. It works at the same time as Sources.</p>
-              <p class="retry-note" hidden></p>
-              <p class="activity-status" hidden></p>
-              <details class="activity-details" hidden><summary><span class="activity-summary"><span>Activity <span class="activity-count"></span></span><span class="activity-current" hidden></span></span></summary><ol class="tool-events" aria-label="Quality agent activity"></ol></details>
-              <details class="prompt-details" hidden><summary>Agent prompts</summary><div class="prompt-records"></div></details>
-              <div class="step-output"></div>
-            </div>
-          </article>
-          <article id="factual-step" class="chapter chapter-sources" data-state="pending" hidden>
-            <header><h3>Sources</h3><p class="step-status">Not started</p></header>
-            <div class="chapter-body">
-              <p class="chapter-intro">Looks up the draft’s main claims again. It also relies on Wikipedia, so this is a second look, not independent verification.</p>
-              <p class="activity-status" hidden></p>
-              <details class="activity-details" hidden><summary><span class="activity-summary"><span>Activity <span class="activity-count"></span></span><span class="activity-current" hidden></span></span></summary><ol class="tool-events" aria-label="Sources agent activity"></ol></details>
-              <details class="prompt-details" hidden><summary>Agent prompts</summary><div class="prompt-records"></div></details>
-              <div class="step-output"></div>
-            </div>
-          </article>
-          <article id="decision-step" class="chapter chapter-you" data-state="pending" hidden>
-            <header><h3>Your review</h3><p class="step-status">Not started</p></header>
-            <div class="chapter-body">
-              <p class="chapter-intro">Once both reviews are in, approve the draft or send it back with notes. Nothing continues until you decide.</p>
-              <div class="step-output"></div>
-            </div>
-          </article>
-          <article id="final-step" class="chapter chapter-final" data-state="pending" hidden>
-            <header>
-              <h3>Final answer</h3><p class="step-status">Not started</p>
-              <a id="download-pdf" class="download-pdf" hidden>Download PDF</a>
-            </header>
-            <div class="chapter-body">
-              <p class="chapter-intro">After you approve, the last agent combines the draft and both reviews into one answer you can download as a PDF.</p>
-              <p class="activity-status" hidden></p>
-              <details class="activity-details" hidden><summary><span class="activity-summary"><span>Activity <span class="activity-count"></span></span><span class="activity-current" hidden></span></span></summary><ol class="tool-events" aria-label="Final agent activity"></ol></details>
-              <details class="prompt-details" hidden><summary>Agent prompts</summary><div class="prompt-records"></div></details>
-              <div class="step-output"></div>
-            </div>
-          </article>
-        </div>
+        <div class="chapters"></div>
 
         <aside id="human-controls" class="decision-note" aria-labelledby="decision-title" hidden>
           <h3 id="decision-title">Is the draft ready?</h3>
-          <p>Read the <button type="button" data-open-step="0">draft</button>, the <button type="button" data-open-step="1">quality review</button> and the <button type="button" data-open-step="2">source review</button> first.</p>
+          <p id="review-links"></p>
           <label for="feedback">What should change?</label>
           <textarea id="feedback" rows="3" maxlength="12000" placeholder="Needed only if you request a revision"></textarea>
           <p id="decision-message" class="decision-message" role="alert"></p>

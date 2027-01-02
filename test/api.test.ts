@@ -3,6 +3,7 @@ import test from "node:test";
 import express from "express";
 import { createApiRouter } from "../src/api.js";
 import { createRunService } from "../src/runs.js";
+import { findWorkflow } from "../src/workflows/registry.js";
 import { failedId, fakeTemporal, reviewId } from "./fake-temporal.js";
 
 async function serve() {
@@ -61,9 +62,13 @@ test("API validates starts and history filters", async (t) => {
   assert.equal((await api.call("/runs", { question: " ", workflow: "simple" })).status, 400);
   assert.equal((await api.call("/runs", { question: "Q", workflow: "other" })).status, 400);
   assert.equal(api.started.length, 0);
-  assert.equal((await api.call("/runs", { question: " Q ", workflow: "research" })).status, 202);
-  assert.deepEqual(api.started[0], { type: "agentFlowWorkflow", args: ["Q", false, [], true] });
-  const start = (await api.call("/runs", { question: "Clean URL", workflow: "simple" })).body;
+  assert.equal((await api.call("/runs", { question: "Q", workflow: "research" })).status, 400);
+  assert.equal((await api.call("/runs", { question: " Q ", workflow: "test-plan" })).status, 202);
+  assert.deepEqual(api.started[0], {
+    type: "factoryWorkflow",
+    args: ["Q", false, { workflow: "test-plan", stages: findWorkflow("test-plan")!.stages }],
+  });
+  const start = (await api.call("/runs", { question: "Clean URL", workflow: "quick-research" })).body;
   assert.match(start.id, /^[0-9a-f-]{36}$/);
   assert.equal(start.links.ui, `http://app/session/${start.id}`);
   assert.doesNotMatch(start.links.ui, /copilot/i);
@@ -74,6 +79,23 @@ test("API validates starts and history filters", async (t) => {
   for (const query of ["limit=0", "status=NOPE", "cursor=%27", "startedAfter=2027-01-01%27+OR+1", "search=a&search=b"]) {
     assert.equal((await api.call(`/runs?${query}`)).status, 400, query);
   }
+});
+
+test("API suggests only registered workflows and never starts a run", async (t) => {
+  const api = await serve();
+  t.after(api.close);
+  const suggest = () => api.call("/suggestions", { request: "Test the login page" });
+
+  api.routes.push(JSON.stringify({ workflow: "test-plan", prompt: "Plan login tests", reason: "Testing" }));
+  assert.deepEqual((await suggest()).body.suggestion, {
+    workflow: "test-plan", prompt: "Plan login tests", reason: "Testing", title: "Test planning", group: "Testing",
+  });
+  api.routes.push(JSON.stringify({ workflow: "deploy", prompt: "Ship it", reason: "" }));
+  assert.equal((await suggest()).body.suggestion, null);
+  api.routes.push("not json");
+  assert.equal((await suggest()).body.suggestion, null);
+  assert.equal((await api.call("/suggestions", { request: " " })).status, 400);
+  assert.equal(api.started.length, 0);
 });
 
 test("API rejects stale and duplicate decisions", async (t) => {

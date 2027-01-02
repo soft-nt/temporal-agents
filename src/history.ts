@@ -2,7 +2,7 @@ import { defaultPayloadConverter, fromPayloadsAtIndex } from "@temporalio/common
 import type { Client } from "@temporalio/client";
 import { supportedWorkflowQuery, workflowAdapter } from "./workflow-adapters.js";
 
-export type RunMetadata = { prompt?: string; simulateFailure?: boolean };
+export type RunMetadata = { prompt?: string; simulateFailure?: boolean; workflow?: string };
 export type HistoryEntry = RunMetadata & {
   id: string;
   type: string;
@@ -47,9 +47,12 @@ export async function readRunMetadata(client: Client, id: string, runId?: string
     const payloads = response.history?.events?.[0]?.workflowExecutionStartedEventAttributes?.input?.payloads;
     const prompt = fromPayloadsAtIndex<unknown>(defaultPayloadConverter, 0, payloads);
     const simulateFailure = fromPayloadsAtIndex<unknown>(defaultPayloadConverter, 1, payloads);
+    // Only factoryWorkflow has a plan as its third argument.
+    const plan = fromPayloadsAtIndex<{ workflow?: unknown } | null>(defaultPayloadConverter, 2, payloads);
     const value = {
       ...(typeof prompt === "string" ? { prompt } : {}),
       ...(typeof simulateFailure === "boolean" ? { simulateFailure } : {}),
+      ...(typeof plan?.workflow === "string" ? { workflow: plan.workflow } : {}),
     };
     cacheMetadata(cacheKey, value, metadataCacheTtlMs);
     return value;
@@ -93,14 +96,16 @@ export async function listRuns(
       const seconds = Number(execution.startTime?.seconds);
       candidates.push({
         id,
-        type: adapter.type,
+        type: adapter.workflow ?? "",
         status: statuses[execution.status ?? 0] ?? "UNKNOWN",
         ...(Number.isFinite(seconds) ? { startedAt: new Date(seconds * 1000).toISOString() } : {}),
       });
     }
     for (let i = 0; i < candidates.length; i += 5) {
       await Promise.all(candidates.slice(i, i + 5).map(async (entry) => {
-        Object.assign(entry, await readRunMetadata(client, entry.id));
+        const { workflow, ...metadata } = await readRunMetadata(client, entry.id);
+        Object.assign(entry, metadata);
+        entry.type ||= workflow ?? "unknown";
       }));
     }
     for (const entry of candidates) {

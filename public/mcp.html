@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Use it with MCP — Research Room</title>
+    <title>Use it with MCP — Test Factory</title>
     <link rel="preload" href="/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/fonts/literata-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/style.css">
@@ -13,11 +13,11 @@
     <header class="masthead wrap">
       <a class="brand" href="/">
         <svg viewBox="0 0 44 24" aria-hidden="true"><path class="brand-top" d="M4 12C14 12 12 4 22 4S30 12 40 12"/><path class="brand-bottom" d="M4 12C14 12 12 20 22 20S30 12 40 12"/><circle cx="5" cy="12" r="4"/><circle class="brand-you" cx="39" cy="12" r="4"/></svg>
-        Research Room
+        Test Factory
       </a>
       <nav class="masthead-actions" aria-label="Main navigation">
         <a class="text-button" href="/help.html">How it works</a>
-        <a class="text-button" href="/">Back to research</a>
+        <a class="text-button" href="/">Back to the factory</a>
       </nav>
     </header>
 
@@ -25,7 +25,7 @@
       <section class="help-hero">
         <div class="wrap mcp-hero">
           <p class="eyebrow"><span></span> MODEL CONTEXT PROTOCOL</p>
-          <h1>Research from<br><em>your assistant.</em></h1>
+          <h1>The factory, from<br><em>your assistant.</em></h1>
           <p class="help-lead">Connect Copilot CLI, Claude Code or another MCP client on this machine to start runs, follow them and ask about past ones, without leaving your terminal or editor.</p>
           <a class="help-cta" href="#connect">Connect a client <span aria-hidden="true">↓</span></a>
         </div>
@@ -42,7 +42,7 @@
 
       <section id="connect" class="help-section wrap">
         <div class="section-heading">
-          <div><p class="eyebrow">01 / CONNECT</p><h2>Three steps<br><em>to the room.</em></h2></div>
+          <div><p class="eyebrow">01 / CONNECT</p><h2>Three steps<br><em>to the factory.</em></h2></div>
           <p>The MCP server is part of this web app. It uses Streamable HTTP at <code>http://127.0.0.1:3000/mcp</code> and accepts connections from this machine only.</p>
         </div>
         <ol class="mcp-steps">
@@ -58,16 +58,16 @@ npm run dev</code></pre>
             <p><strong>In this project’s folder</strong>, Copilot CLI, Claude Code and VS Code already have it configured. Start a new session and approve the server if asked.</p>
             <p><strong>From another folder, or in Codex</strong>, run the command for your client. It changes your user configuration.</p>
             <h4>Copilot CLI</h4>
-            <pre><code>copilot mcp add --transport http research-room http://127.0.0.1:3000/mcp</code></pre>
+            <pre><code>copilot mcp add --transport http test-factory http://127.0.0.1:3000/mcp</code></pre>
             <h4>Claude Code</h4>
-            <pre><code>claude mcp add --scope user --transport http research-room http://127.0.0.1:3000/mcp</code></pre>
+            <pre><code>claude mcp add --scope user --transport http test-factory http://127.0.0.1:3000/mcp</code></pre>
             <h4>Codex</h4>
-            <pre><code>codex mcp add research-room --url http://127.0.0.1:3000/mcp</code></pre>
-            <p>For any other client, add a Streamable HTTP server with that address. Or ask your assistant to “connect the research-room MCP server”: the project’s skill covers that too.</p>
+            <pre><code>codex mcp add test-factory --url http://127.0.0.1:3000/mcp</code></pre>
+            <p>For any other client, add a Streamable HTTP server with that address. Or ask your assistant to “connect the test-factory MCP server”: the project’s skill covers that too. If you added it before as <code>research-room</code>, remove that entry.</p>
           </li>
           <li>
             <h3>Try it</h3>
-            <p>Ask your assistant to “list the research workflows”. If it names Simple and Research with review, you’re connected.</p>
+            <p>Ask your assistant to “list the Test Factory workflows”. If it names Quick research, Research with review and Test planning, you’re connected.</p>
           </li>
         </ol>
         <p class="architecture-caption">Default port shown. If you run the app on another port, use that port here and in the project’s <code>.mcp.json</code> and <code>.vscode/mcp.json</code>.</p>
@@ -77,17 +77,17 @@ npm run dev</code></pre>
         <div class="wrap help-section mcp-skill">
           <div class="section-heading">
             <div><p class="eyebrow">02 / THE SKILL</p><h2>One way of<br><em>working together.</em></h2></div>
-            <p>The <code>research-room</code> skill tells your assistant how to work here: check past runs, suggest a workflow and wait for your go-ahead, follow the run, and bring you the draft and reviews to decide on. It can also help connect the server.</p>
+            <p>The <code>test-factory</code> skill tells your assistant how to work here: check past runs, suggest a workflow and wait for your go-ahead, follow the run, and bring you the draft and reviews to decide on. It can also help connect the server.</p>
           </div>
-          <p>Open a new session in this project’s folder, then say what you need, such as <strong>“use Research Room to compare two battery types”</strong>, or call the skill by name:</p>
+          <p>Open a new session in this project’s folder, then say what you need, such as <strong>“use Test Factory to plan tests for our password reset”</strong>, or call the skill by name:</p>
           <h4>Copilot CLI and Claude Code</h4>
-          <pre><code>/research-room compare two battery types</code></pre>
+          <pre><code>/test-factory plan tests for a password reset flow</code></pre>
           <h4>Codex</h4>
-          <pre><code>$research-room compare two battery types</code></pre>
+          <pre><code>$test-factory plan tests for a password reset flow</code></pre>
           <h4>Use it from any project</h4>
           <p>Copy it to your personal skills. Run these from this project’s folder. The first line serves Copilot CLI and Codex, the second Claude Code.</p>
-          <pre><code>mkdir -p ~/.agents/skills &amp;&amp; cp -r .agents/skills/research-room ~/.agents/skills/
-mkdir -p ~/.claude/skills &amp;&amp; cp -r .agents/skills/research-room ~/.claude/skills/</code></pre>
+          <pre><code>mkdir -p ~/.agents/skills &amp;&amp; cp -r .agents/skills/test-factory ~/.agents/skills/
+mkdir -p ~/.claude/skills &amp;&amp; cp -r .agents/skills/test-factory ~/.claude/skills/</code></pre>
           <p>The skill only holds instructions: the app still has to be running. A personal copy does not update when the project’s skill changes.</p>
         </div>
       </section>
@@ -98,7 +98,7 @@ mkdir -p ~/.claude/skills &amp;&amp; cp -r .agents/skills/research-room ~/.claud
             <p>You don’t need to know the tool names. Your assistant picks them from your request.</p>
           </div>
           <div class="controls-grid">
-            <article><span class="control-icon">?</span><h3>Choose and start</h3><p>“Which workflow should I use to compare two battery technologies?”</p><p>“Start a research run with review on that.”</p></article>
+            <article><span class="control-icon">?</span><h3>Choose and start</h3><p>“Which workflow should I use to compare two battery technologies?”</p><p>“Write a test plan for the upload limit.”</p></article>
             <article><span class="control-icon">≋</span><h3>Follow</h3><p>“What is my run doing now?”</p><p>“Tell me when it needs my review.”</p><p>“Give me the link to it.”</p></article>
             <article><span class="control-icon">↺</span><h3>Look back</h3><p>“Have we researched anything about tides?”</p><p>“Show the final answer.”</p><p>“Why did the last run fail?”</p></article>
             <article><span class="control-icon">✓</span><h3>Decide</h3><p>“Show me the draft and both reviews.”</p><p>“Ask for a revision that covers costs.”</p><p>You confirm before anything is submitted.</p></article>
@@ -116,7 +116,7 @@ mkdir -p ~/.claude/skills &amp;&amp; cp -r .agents/skills/research-room ~/.claud
             <div><dt><code>start_run</code></dt><dd>Starts a run and returns its link. Uses your Copilot allowance.</dd></div>
             <div><dt><code>list_runs</code></dt><dd>Searches active and past runs by question, status and start date.</dd></div>
             <div><dt><code>get_run_status</code></dt><dd>Shows progress, searches and page reads, failures and feedback.</dd></div>
-            <div><dt><code>get_run_content</code></dt><dd>Reads the draft, the reviews or the final answer.</dd></div>
+            <div><dt><code>get_run_content</code></dt><dd>Reads one step’s output: the draft, a review or the final result.</dd></div>
             <div><dt><code>wait_for_run</code></dt><dd>Waits briefly for a review or an end state.</dd></div>
             <div><dt><code>submit_decision</code></dt><dd>Approves a draft or requests a revision, after you confirm.</dd></div>
           </dl>
@@ -135,10 +135,10 @@ mkdir -p ~/.claude/skills &amp;&amp; cp -r .agents/skills/research-room ~/.claud
             <article><span>03</span><h3>Your data</h3><p>Questions and results your assistant reads are handled by it and its model provider. Anyone using this local app can see its runs. Restarting Temporal deletes them.</p></article>
             <article><span>04</span><h3>Not connecting?</h3><p>Check that both processes are running the latest build. After restarting the web app, reconnect the server or start a new assistant session.</p></article>
           </div>
-          <div class="help-end"><div><p class="eyebrow">WANT THE BIGGER PICTURE?</p><h2>See how the<br><em>room works.</em></h2></div><a class="help-cta" href="/help.html">How it works <span aria-hidden="true">↗</span></a></div>
+          <div class="help-end"><div><p class="eyebrow">WANT THE BIGGER PICTURE?</p><h2>See how the<br><em>factory works.</em></h2></div><a class="help-cta" href="/help.html">How it works <span aria-hidden="true">↗</span></a></div>
         </div>
       </section>
     </main>
-    <footer class="help-footer wrap"><span>Research Room</span><a href="/">Back to research ↑</a></footer>
+    <footer class="help-footer wrap"><span>Test Factory</span><a href="/">Back to the factory ↑</a></footer>
   </body>
 </html>

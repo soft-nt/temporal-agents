@@ -1,17 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { WorkflowNotFoundError, type Client } from "@temporalio/client";
-import type { agentFlowWorkflow, simpleAgentFlowWorkflow } from "./temporal/workflows.js";
-import type { FlowState, HumanDecision, WorkflowType } from "./temporal/types.js";
+import type { factoryWorkflow, routeRequestWorkflow } from "./temporal/workflows.js";
+import { parseSuggestion, routerChoices } from "./router.js";
+import type { FlowState, HumanDecision } from "./temporal/types.js";
 import { taskQueue } from "./temporal/queues.js";
 import { validWorkflowId } from "./image-store.js";
 import { historyStatuses, listRuns, readRunMetadata, type HistoryStatus } from "./history.js";
-import { workflowAdapter, workflowCatalog } from "./workflow-adapters.js";
+import { needsReview, workflowAdapter } from "./workflow-adapters.js";
+import { agentStepIds, findWorkflow, groups, hasReview, stepsOf, workflowCatalog, workflows } from "./workflows/registry.js";
+import type { WorkflowDefinition } from "./workflows/types.js";
 
 export const runStatuses = ["RUNNING", ...historyStatuses] as const;
-export const contentParts = ["draft", "quality", "sources", "answer"] as const;
-export type ContentPart = typeof contentParts[number];
-const partSteps: Record<ContentPart, number> = { draft: 0, quality: 1, sources: 2, answer: 4 };
-const stepNames = ["research", "quality", "sources", "review", "answer"];
+/** Ids of the agent steps that produce content, across all workflows. */
+export const contentParts = agentStepIds() as [string, ...string[]];
+export const workflowIds = workflows.map((workflow) => workflow.id) as [string, ...string[]];
 
 export class RunError extends Error {
   constructor(readonly status: number, message: string) {
@@ -20,49 +22,48 @@ export class RunError extends Error {
 }
 
 export async function startWorkflow(
-  client: Client, type: WorkflowType, message: string, simulateFailure = false,
-  sourceUrls: string[] = [], research?: boolean,
+  client: Client, definition: WorkflowDefinition, message: string, simulateFailure = false,
 ): Promise<string> {
   const workflowId = randomUUID();
-  if (type === "simple") {
-    await client.workflow.start<typeof simpleAgentFlowWorkflow>("simpleAgentFlowWorkflow", {
-      taskQueue, workflowId, args: [message, simulateFailure],
-    });
-  } else {
-    await client.workflow.start<typeof agentFlowWorkflow>("agentFlowWorkflow", {
-      taskQueue, workflowId, args: [message, simulateFailure, sourceUrls, research ?? sourceUrls.length === 0],
-    });
-  }
+  await client.workflow.start<typeof factoryWorkflow>("factoryWorkflow", {
+    taskQueue, workflowId, args: [message, simulateFailure, { workflow: definition.id, stages: definition.stages }],
+  });
   return workflowId;
 }
 
 export async function readFlow(client: Client, id: string) {
-  const handle = client.workflow.getHandle<typeof agentFlowWorkflow>(id);
+  const handle = client.workflow.getHandle(id);
   const description = await client.connection.withDeadline(Date.now() + 5000, () => handle.describe());
+  const adapter = workflowAdapter(description.type, id);
   let flow: FlowState | undefined;
-  try {
-    flow = await client.connection.withDeadline(Date.now() + 3000, () => handle.query<FlowState>("flowState"));
-  } catch (error) {
-    console.error("Could not query workflow progress:", error);
+  if (adapter) {
+    try {
+      flow = adapter.normalize(await client.connection.withDeadline(Date.now() + 3000, () => handle.query<unknown>("flowState")));
+    } catch (error) {
+      console.error("Could not query workflow progress:", error);
+    }
   }
+  // Only the first step of the second stage is ever retried.
   if (flow?.steps[1]?.status === "running") {
     const activity = description.raw.pendingActivities?.find((item) =>
-      (item.activityType?.name === "qualityAgent" || item.activityType?.name === "runAgent") &&
+      ["agentStep", "qualityAgent", "runAgent"].includes(item.activityType?.name ?? "") &&
       item.lastFailure && (item.attempt ?? 0) > 1);
-    if (activity?.lastFailure && (activity.attempt ?? 0) > 1) {
+    if (activity) {
       flow.steps[1].retrying = true;
       flow.steps[1].attempt = activity.attempt ?? undefined;
     }
   }
-  if (description.status.name === "COMPLETED" && !flow) {
-    flow = await handle.result();
+  if (adapter && description.status.name === "COMPLETED" && !flow) {
+    flow = adapter.normalize(await handle.result());
   }
-  return { handle, description, flow };
+  return { handle, description, adapter, flow };
 }
 
 export async function submitHumanDecision(client: Client, id: string, decision: HumanDecision): Promise<boolean> {
-  const handle = client.workflow.getHandle<typeof agentFlowWorkflow>(id);
-  if ((await handle.describe()).type === "simpleAgentFlowWorkflow") return false;
+  const handle = client.workflow.getHandle(id);
+  const { type, status } = await handle.describe();
+  // The frozen quick workflow has no decision handler; factory runs without a gate reject the update themselves.
+  if (status.name !== "RUNNING" || type === "simpleAgentFlowWorkflow") return false;
   return client.connection.withDeadline(Date.now() + 10000, () =>
     handle.executeUpdate<boolean, [HumanDecision]>("humanDecision", { args: [decision] }),
   );
@@ -126,9 +127,10 @@ export function createRunService({ getClient, appUrl, timelineUrl }: RunServiceO
   async function load(client: Client, id: unknown) {
     if (typeof id !== "string" || !validWorkflowId(id)) throw new RunError(404, "Run not found.");
     const run = await readFlow(client, id);
-    const adapter = workflowAdapter(run.description.type, id);
-    if (!adapter) throw new RunError(404, "Run not found.");
-    return { ...run, id, workflow: adapter.type, status: run.description.status.name as string };
+    if (!run.adapter) throw new RunError(404, "Run not found.");
+    const workflow = run.flow?.workflow ?? run.adapter.workflow ??
+      (await readRunMetadata(client, id, run.description.runId)).workflow ?? "unknown";
+    return { ...run, id, workflow, status: run.description.status.name as string };
   }
 
   async function getRun(id: unknown) {
@@ -136,8 +138,8 @@ export function createRunService({ getClient, appUrl, timelineUrl }: RunServiceO
       const run = await load(client, id);
       const { flow, status } = run;
       const running = status === "RUNNING";
-      const steps = flow?.steps.map((step, index) => ({
-        name: stepNames[index],
+      const steps = flow?.steps.map((step) => ({
+        name: step.id,
         status: !running && (step.status === "running" || step.status === "waiting") ? "failed" : step.status,
         ...(step.attempt ? { attempt: step.attempt } : {}),
         ...(step.retrying ? { retrying: true } : {}),
@@ -155,18 +157,18 @@ export function createRunService({ getClient, appUrl, timelineUrl }: RunServiceO
       }
       const question = flow?.rounds?.[0]?.text ??
         (await readRunMetadata(client, run.id, run.description.runId)).prompt;
-      const answerReady = status === "COMPLETED" && !!flow?.steps[4]?.output;
+      const answerReady = status === "COMPLETED" && !!flow?.steps.at(-1)?.output;
       const progress = flow ? {
         round: flow.round,
         steps,
         feedbackHistory: (flow.rounds ?? []).filter((item) => item.type === "revision")
           .map(({ round, text }) => ({ round, feedback: text })),
-        availableContent: contentParts.filter((part) =>
-          flow.steps[partSteps[part]]?.status === "completed" && flow.steps[partSteps[part]]?.output),
+        availableContent: flow.steps.filter((step) => step.kind === "agent" && step.status === "completed" && step.output)
+          .map((step) => step.id),
       } : { progressUnavailable: "Progress is unavailable. Check that the worker is running." };
       const view: {
         round?: number; steps?: typeof steps; feedbackHistory?: { round: number; feedback: string }[];
-        availableContent?: ContentPart[]; progressUnavailable?: string;
+        availableContent?: string[]; progressUnavailable?: string;
       } = progress;
       return {
         id: run.id,
@@ -175,7 +177,7 @@ export function createRunService({ getClient, appUrl, timelineUrl }: RunServiceO
         startedAt: run.description.startTime?.toISOString(),
         ...(run.description.closeTime ? { closedAt: run.description.closeTime.toISOString() } : {}),
         question,
-        needsReview: running && flow?.steps[3]?.status === "waiting",
+        needsReview: running && needsReview(flow),
         ...view,
         ...(failure ? { failure } : {}),
         links: {
@@ -190,22 +192,35 @@ export function createRunService({ getClient, appUrl, timelineUrl }: RunServiceO
   return {
     catalog: () => workflowCatalog(),
 
-    async start(
-      question: unknown,
-      workflow: unknown,
-      options: { simulateFailure?: boolean; sourceUrls?: string[]; research?: boolean } = {},
-    ) {
+    async suggest(request: unknown) {
+      const message = text(request, "request", 12000);
+      return guard(async (client) => {
+        let response = "";
+        try {
+          response = await client.connection.withDeadline(Date.now() + 55000, () =>
+            client.workflow.execute<typeof routeRequestWorkflow>("routeRequestWorkflow", {
+              taskQueue, workflowId: `route-${randomUUID()}`, args: [message, routerChoices()],
+              workflowExecutionTimeout: "50 seconds",
+            }));
+        } catch (error) {
+          console.error("Could not route the request:", error);
+        }
+        const suggestion = parseSuggestion(response);
+        const definition = findWorkflow(suggestion?.workflow);
+        return suggestion && definition
+          ? { suggestion: { ...suggestion, title: definition.title, group: groups[definition.group] ?? definition.group } }
+          : { suggestion: null, reason: "No workflow could be suggested. Choose one yourself." };
+      });
+    },
+
+    async start(question: unknown, workflow: unknown, options: { simulateFailure?: boolean } = {}) {
       const message = text(question, "question", 12000);
-      if (workflow !== "simple" && workflow !== "research") {
-        throw new RunError(400, "workflow must be 'simple' or 'research'.");
-      }
-      const simulateFailure = options.simulateFailure ?? false;
-      const sourceUrls = options.sourceUrls ?? [];
-      const research = options.research;
+      const definition = findWorkflow(workflow);
+      if (!definition) throw new RunError(400, `workflow must be one of ${workflowIds.join(", ")}.`);
       return guard(async (client) => {
         const id = await client.connection.withDeadline(Date.now() + 10000, () =>
-          startWorkflow(client, workflow, message, simulateFailure, sourceUrls, research));
-        return { id, workflow, links: { ui: uiUrl(id) } };
+          startWorkflow(client, definition, message, options.simulateFailure ?? false));
+        return { id, workflow: definition.id, links: { ui: uiUrl(id) } };
       });
     },
 
@@ -234,19 +249,19 @@ export function createRunService({ getClient, appUrl, timelineUrl }: RunServiceO
         const runs = [];
         for (let i = 0; i < page.entries.length; i += 5) {
           runs.push(...await Promise.all(page.entries.slice(i, i + 5).map(async (entry) => {
-            let needsReview = false;
-            if (entry.status === "RUNNING" && entry.type === "research") {
+            let waiting = false;
+            const definition = findWorkflow(entry.type);
+            if (entry.status === "RUNNING" && definition && hasReview(definition)) {
               try {
-                const flow = await client.connection.withDeadline(Date.now() + 3000, () =>
-                  client.workflow.getHandle(entry.id).query<FlowState>("flowState"));
-                needsReview = flow.steps[3]?.status === "waiting";
+                const run = await readFlow(client, entry.id);
+                waiting = needsReview(run.flow);
               } catch {
-                needsReview = false;
+                waiting = false;
               }
             }
             return {
               id: entry.id, workflow: entry.type, status: entry.status, startedAt: entry.startedAt,
-              question: entry.prompt, needsReview, links: { ui: uiUrl(entry.id) },
+              question: entry.prompt, needsReview: waiting, links: { ui: uiUrl(entry.id) },
             };
           })));
         }
@@ -264,14 +279,16 @@ export function createRunService({ getClient, appUrl, timelineUrl }: RunServiceO
       if (!(contentParts as readonly unknown[]).includes(part)) {
         throw new RunError(400, `part must be one of ${contentParts.join(", ")}.`);
       }
-      const selected = part as ContentPart;
+      const selected = part as string;
       return guard(async (client) => {
         const run = await load(client, id);
         const base = { id: run.id, part: selected, round: run.flow?.round };
-        const step = run.flow?.steps[partSteps[selected]];
+        const step = run.flow?.steps.find((item) => item.id === selected);
         if (step?.status === "completed" && step.output) return { ...base, available: true, content: step.output };
+        const definition = findWorkflow(run.workflow);
         const reason = !run.flow ? "Progress is unavailable. Check that the worker is running." :
-          step?.status === "skipped" ? `The ${run.workflow} workflow has no ${selected} step.` :
+          definition && !stepsOf(definition).some((item) => item.id === selected)
+            ? `The ${run.workflow} workflow has no ${selected} step.` :
             step?.status === "failed" || run.status !== "RUNNING" ? `The run is ${run.status.toLowerCase()} and did not produce this part.` :
               "This part is not ready yet.";
         return { ...base, available: false, reason };

@@ -15,6 +15,7 @@ export function createApiRouter(service: RunService): express.Router {
       }
     };
   router.get("/workflows", handle(200, () => ({ workflows: service.catalog() })));
+  router.post("/suggestions", handle(200, (req) => service.suggest(req.body?.request)));
   router.get("/runs", handle(200, (req) => service.list(req.query)));
   router.post("/runs", handle(202, (req) => service.start(req.body?.question, req.body?.workflow)));
   router.get("/runs/:id", handle(200, (req) => service.get(req.params.id)));

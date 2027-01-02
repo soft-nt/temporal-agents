@@ -1,6 +1,6 @@
 import { Context } from "@temporalio/activity";
 import type { Client } from "@temporalio/client";
-import type { AgentPrompt, FakeToolName, FakeToolRequest, ResearchProgress, ResearchToolName } from "./types.js";
+import type { AgentPrompt, FakeToolName, FakeToolRequest, LegacyStepIndex, ResearchProgress, ResearchToolName } from "./types.js";
 import { createWikipediaTools } from "./wikipedia.js";
 import { fetchWikimediaImage, storeImage } from "../image-store.js";
 import { executeAgent, type AgentHarness, type HarnessTool } from "./harness.js";
@@ -8,11 +8,42 @@ import {
   buildAgentInstructions,
   buildAgentPrompt,
   formatAgentResponse,
+  formatStepResponse,
+  wikipediaUsage,
+  routerInstructions,
   type ImageCandidate,
   type Role,
 } from "./agent-content.js";
+import type { AgentStep } from "../workflows/types.js";
+import type { RouterChoice } from "../router.js";
 
 export { formatAgentResponse } from "./agent-content.js";
+
+type LabelledOutput = { label: string; content: string };
+
+export type AgentStepInput = {
+  step: AgentStep;
+  request: string;
+  round: number;
+  inputs: LabelledOutput[];
+  previous?: LabelledOutput[];
+  feedback?: string;
+  simulateFailure?: boolean;
+};
+
+type Execution = {
+  name: string;
+  instructions: string;
+  prompt: string;
+  availableTools: string[];
+  tools: HarnessTool[];
+  legacy: Parameters<AgentHarness["execute"]>[0]["legacy"];
+  wikipedia: boolean;
+  requireSearch: boolean;
+  images: ImageCandidate[];
+  progress?: { round: number; step: ResearchProgress["step"] | LegacyStepIndex };
+  record?: { round: number; step: AgentPrompt["step"] | LegacyStepIndex };
+};
 
 type AgentInput = {
   role: Role;
@@ -29,19 +60,133 @@ type AgentInput = {
   progressRound?: number;
   progressStep?: 0 | 2;
   promptRound?: number;
-  promptStep?: AgentPrompt["step"];
+  promptStep?: LegacyStepIndex;
   simple?: boolean;
 };
 
 export function createActivities(harness: AgentHarness, temporal: Client) {
   const wikipediaTools = createWikipediaTools();
-  async function runAgent({ role, request, draft, quality, accuracy, feedback, simulateFailure, toolRound, sourceUrls = [], research = false, researchBackend, progressRound, progressStep, promptRound, promptStep, simple = false }: AgentInput): Promise<{ content: string; attempt: number }> {
-    const imageCandidates: ImageCandidate[] = [];
+
+  function imageTools(images: ImageCandidate[]): HarnessTool[] {
+    const info = Context.current().info;
+    return wikipediaTools(async (image) => {
+      if (!info.workflowExecution) return undefined;
+      const url = await storeImage(info.workflowExecution.workflowId, await fetchWikimediaImage(image.url));
+      const stored = { ...image, url };
+      images.push(stored);
+      return stored;
+    });
+  }
+
+  async function execute({ name: agentName, instructions, prompt, availableTools, tools, legacy, wikipedia, requireSearch, images, progress, record }: Execution) {
     const info = Context.current().info;
     const attempt = info.attempt;
-    if (role === "Quality" && simulateFailure && attempt === 1) {
+    const searches = new Set<string>();
+    const extractions = new Set<string>();
+    const calls = new Map<string, { name: ResearchToolName; detail?: string }>();
+    const pending: Promise<unknown>[] = [];
+    const handle = (progress || record) && info.workflowExecution
+      ? temporal.workflow.getHandle(info.workflowExecution.workflowId, info.workflowExecution.runId) : undefined;
+    const report = (callId: string, call: { name: ResearchToolName; detail?: string }, status: ResearchProgress["status"]) => {
+      if (!handle || !progress || pending.length >= 120) return;
+      const update = {
+        round: progress.round, step: progress.step, id: `${info.activityId}:${attempt}:${callId}`,
+        name: call.name, status, ...(call.detail ? { detail: call.detail } : {}),
+      };
+      pending.push(temporal.connection.withDeadline(Date.now() + 2000, () =>
+        handle.signal("researchProgress", update),
+      ).catch((error) => console.error("Could not report research progress:", error)));
+    };
+    let searched = false;
+    let extracted = false;
+    const onEvent: Parameters<AgentHarness["execute"]>[0]["onEvent"] = (event) => {
+      if (event.type === "tool-start" && (event.name === "web-you-search" || event.name === "web-you-extract" ||
+          event.name === "wikipedia_search" || event.name === "wikipedia_read")) {
+        const name = event.name;
+        if (name === "web-you-search" || name === "wikipedia_search") searches.add(event.callId);
+        else extractions.add(event.callId);
+        const args = event.arguments as Record<string, unknown> | null;
+        const detail = args && typeof args === "object" && !Array.isArray(args)
+          ? (name === "web-you-search" || name === "wikipedia_search" ? args.query : name === "wikipedia_read" ? args.title : args.url) : undefined;
+        const call: { name: ResearchToolName; detail?: string } = { name, ...(typeof detail === "string" ? { detail: detail.slice(0, 500) } : {}) };
+        calls.set(event.callId, call);
+        report(event.callId, call, "running");
+      }
+      if (event.type === "tool-complete") {
+        if (searches.has(event.callId) && event.success) searched = true;
+        if (extractions.has(event.callId) && event.success) extracted = true;
+        const call = calls.get(event.callId);
+        if (call) report(event.callId, call, event.success ? "completed" : "failed");
+      }
+    };
+    if (record && handle) {
+      const promptRecord = { ...record, attempt, instructions, input: prompt, tools: availableTools };
+      await temporal.connection.withDeadline(Date.now() + 2000, () => handle.signal("agentPrompt", promptRecord))
+        .catch((error) => console.error("Could not record agent prompt:", error));
+    }
+    const response = await executeAgent(harness, {
+      instructions, prompt,
+      tools: [...tools, ...(availableTools.includes("custom:wikipedia_search") ? imageTools(images) : [])],
+      availableTools,
+      legacy,
+      timeoutMs: 120_000,
+      onEvent,
+    });
+    await Promise.all(pending);
+    if (requireSearch && !searched) {
+      throw new Error(wikipedia ? "Wikipedia search failed or was not used." : "Web search failed or was not used. Check the You.com service and its rate limit.");
+    }
+    if (!response) throw new Error(`${agentName} agent returned no response`);
+    return { response, searched, extracted, attempt };
+  }
+
+  /** Runs one agent step of a registry workflow. */
+  async function agentStep({ step, request, round, inputs, previous, feedback, simulateFailure }: AgentStepInput) {
+    if (simulateFailure && Context.current().info.attempt === 1) {
+      throw new Error(`Simulated ${step.label.toLowerCase()} review failure`);
+    }
+    const wikipedia = step.tools === "wikipedia";
+    const images: ImageCandidate[] = [];
+    // A revision hands the first stage the previous round's outputs and the feedback.
+    const prompt = [
+      `User request:\n${request}`,
+      ...(previous ?? inputs).map(({ label, content }) => `${label}:\n${content}`),
+      ...(feedback ? [`Human feedback:\n${feedback}`] : []),
+    ].join("\n\n");
+    const { response, searched, extracted, attempt } = await execute({
+      name: step.label,
+      instructions: `${step.instructions}${wikipedia ? wikipediaUsage : ""}`,
+      prompt,
+      availableTools: wikipedia ? ["custom:wikipedia_search", "custom:wikipedia_read"] : [],
+      tools: [],
+      legacy: { kind: "none" },
+      wikipedia,
+      requireSearch: wikipedia && !!step.requireSearch,
+      images,
+      progress: wikipedia ? { round, step: step.id } : undefined,
+      record: { round, step: step.id },
+    });
+    return { content: formatStepResponse(step, searched, extracted, response, images), attempt };
+  }
+
+  async function routeRequest({ request, choices }: { request: string; choices: RouterChoice[] }): Promise<string> {
+    return await executeAgent(harness, {
+      instructions: routerInstructions,
+      prompt: `Available workflows:\n${JSON.stringify(choices, null, 2)}\n\nUser request, as a JSON string:\n${JSON.stringify(request)}`,
+      tools: [],
+      availableTools: [],
+      legacy: { kind: "none" },
+      timeoutMs: 40_000,
+      onEvent: () => {},
+    }) ?? "";
+  }
+
+  async function runAgent({ role, request, draft, quality, accuracy, feedback, simulateFailure, toolRound, sourceUrls = [], research = false, researchBackend, progressRound, progressStep, promptRound, promptStep, simple = false }: AgentInput): Promise<{ content: string; attempt: number }> {
+    const info = Context.current().info;
+    if (role === "Quality" && simulateFailure && info.attempt === 1) {
       throw new Error("Simulated quality review failure");
     }
+
     const toolName: FakeToolName | undefined = toolRound && role === "Draft" ? "fake_outline_lookup" :
       toolRound && role === "Quality" ? "fake_quality_checklist" : undefined;
     const tools: HarnessTool[] = toolName ? [{
@@ -87,81 +232,29 @@ export function createActivities(harness: AgentHarness, temporal: Client) {
       toolName,
       sourceUrls,
     });
-    {
-      const searches = new Set<string>();
-      const extractions = new Set<string>();
-      const calls = new Map<string, { name: ResearchToolName; detail?: string }>();
-      const pending: Promise<unknown>[] = [];
-      const progressHandle = progressRound && progressStep !== undefined && info.workflowExecution
-        ? temporal.workflow.getHandle(info.workflowExecution.workflowId, info.workflowExecution.runId) : undefined;
-      const report = (callId: string, call: { name: ResearchToolName; detail?: string }, status: ResearchProgress["status"]) => {
-        if (!progressHandle || progressRound === undefined || progressStep === undefined || pending.length >= 120) return;
-        const progress: ResearchProgress = {
-          round: progressRound, step: progressStep, id: `${info.activityId}:${attempt}:${callId}`,
-          name: call.name, status, ...(call.detail ? { detail: call.detail } : {}),
-        };
-        pending.push(temporal.connection.withDeadline(Date.now() + 2000, () =>
-          progressHandle.signal("researchProgress", progress),
-        ).catch((error) => console.error("Could not report research progress:", error)));
-      };
-      let searched = false;
-      let extracted = false;
-      const onEvent: Parameters<AgentHarness["execute"]>[0]["onEvent"] = (event) => {
-        if (event.type === "tool-start" && (event.name === "web-you-search" || event.name === "web-you-extract" ||
-            event.name === "wikipedia_search" || event.name === "wikipedia_read")) {
-          const name = event.name;
-          if (name === "web-you-search" || name === "wikipedia_search") searches.add(event.callId);
-          else extractions.add(event.callId);
-          const args = event.arguments as Record<string, unknown> | null;
-          const detail = args && typeof args === "object" && !Array.isArray(args)
-            ? (name === "web-you-search" || name === "wikipedia_search" ? args.query : name === "wikipedia_read" ? args.title : args.url) : undefined;
-          const call: { name: ResearchToolName; detail?: string } = { name, ...(typeof detail === "string" ? { detail: detail.slice(0, 500) } : {}) };
-          calls.set(event.callId, call);
-          report(event.callId, call, "running");
-        }
-        if (event.type === "tool-complete") {
-          if (searches.has(event.callId) && event.success) searched = true;
-          if (extractions.has(event.callId) && event.success) extracted = true;
-          const call = calls.get(event.callId);
-          if (call) report(event.callId, call, event.success ? "completed" : "failed");
-        }
-      };
-      const prompt = buildAgentPrompt(request, sourceUrls, draft, quality, accuracy, feedback);
-      if (promptRound !== undefined && promptStep !== undefined && info.workflowExecution) {
-        const promptRecord: AgentPrompt = {
-          round: promptRound, step: promptStep, attempt, instructions: systemInstructions, input: prompt, tools: availableTools,
-        };
-        const handle = temporal.workflow.getHandle(info.workflowExecution.workflowId, info.workflowExecution.runId);
-        await temporal.connection.withDeadline(Date.now() + 2000, () => handle.signal("agentPrompt", promptRecord))
-          .catch((error) => console.error("Could not record agent prompt:", error));
-      }
-      const response = await executeAgent(harness, {
-        instructions: systemInstructions, prompt,
-        tools: [...tools, ...(canResearch && wikipedia ? wikipediaTools(async (image) => {
-          if (!info.workflowExecution) return undefined;
-          const url = await storeImage(info.workflowExecution.workflowId, await fetchWikimediaImage(image.url));
-          const stored = { ...image, url };
-          imageCandidates.push(stored);
-          return stored;
-        }) : [])],
-        availableTools,
-        legacy: canResearch && !wikipedia ? { kind: "youcom" } : canFetch
-          ? { kind: "restricted-url-fetch", urls: sourceUrls } : { kind: "none" },
-        timeoutMs: 120_000,
-        onEvent,
-      });
-      await Promise.all(pending);
-      if (role === "Draft" && canResearch && !searched) {
-        throw new Error(wikipedia ? "Wikipedia search failed or was not used." : "Web search failed or was not used. Check the You.com service and its rate limit.");
-      }
-      if (!response) throw new Error(`${role} agent returned no response`);
-      return {
-        content: formatAgentResponse(role, wikipedia, canResearch, searched, extracted, response, imageCandidates, simple),
-        attempt,
-      };
-    }
+    const images: ImageCandidate[] = [];
+    const { response, searched, extracted, attempt } = await execute({
+      name: role,
+      instructions: systemInstructions,
+      prompt: buildAgentPrompt(request, sourceUrls, draft, quality, accuracy, feedback),
+      availableTools,
+      tools,
+      legacy: canResearch && !wikipedia ? { kind: "youcom" } : canFetch
+        ? { kind: "restricted-url-fetch", urls: sourceUrls } : { kind: "none" },
+      wikipedia,
+      requireSearch: role === "Draft" && canResearch,
+      images,
+      progress: progressRound && progressStep !== undefined ? { round: progressRound, step: progressStep } : undefined,
+      record: promptRound !== undefined && promptStep !== undefined ? { round: promptRound, step: promptStep } : undefined,
+    });
+    return {
+      content: formatAgentResponse(role, wikipedia, canResearch, searched, extracted, response, images, simple),
+      attempt,
+    };
   }
   return {
+    agentStep,
+    routeRequest,
     runAgent,
     draftAgent: (input: AgentInput) => runAgent({ ...input, role: "Draft" }),
     qualityAgent: (input: AgentInput) => runAgent({ ...input, role: "Quality" }),

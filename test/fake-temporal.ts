@@ -30,12 +30,15 @@ export function fakeTemporal() {
   const decisions: HumanDecision[] = [];
   const started: { type: string; args: unknown[] }[] = [];
   const queries: string[] = [];
+  /** Router replies returned, in order, by the next suggestion requests. */
+  const routes: string[] = [];
 
   const client = {
     connection: { withDeadline: (_: number, run: () => unknown) => run() },
     workflow: {
       options: { namespace: "default" },
       start: async (type: string, options: { args: unknown[] }) => { started.push({ type, args: options.args }); },
+      execute: async () => routes.shift() ?? "",
       getHandle: (id: string) => {
         const find = () => {
           const run = runs.get(id);
@@ -71,5 +74,5 @@ export function fakeTemporal() {
     },
   } as unknown as Client;
 
-  return { client, runs, decisions, started, queries };
+  return { client, runs, decisions, started, queries, routes };
 }

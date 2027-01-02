@@ -17,7 +17,7 @@ async function serve(t: TestContext) {
   const app = express();
   app.use(express.json());
   app.all("/mcp", mcp.handler);
-  app.use("/api/research-room/v1", createApiRouter(service));
+  app.use("/api/test-factory/v1", createApiRouter(service));
   const server = app.listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
   const baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -81,7 +81,7 @@ test("MCP starts independent runs without waiting for them", async (t) => {
   t.after(() => client.close());
 
   const results = await Promise.all(["Paris", "London"].map((question) =>
-    client.callTool({ name: "start_run", arguments: { question, workflow: "research" } })));
+    client.callTool({ name: "start_run", arguments: { question, workflow: "reviewed-research" } })));
   const runs = results.map((result) => JSON.parse((result.content as { text: string }[])[0].text));
   assert.notEqual(runs[0].id, runs[1].id);
   for (const run of runs) {

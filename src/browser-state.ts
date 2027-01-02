@@ -1,10 +1,8 @@
-import type { WorkflowType } from "./temporal/types.js";
-
 export type SavedRun = {
   id: string;
   prompt: string;
   simulateFailure: boolean;
-  type?: WorkflowType;
+  workflow?: string;
 };
 
 export type HistoryEntry = {

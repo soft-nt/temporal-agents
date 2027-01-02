@@ -26,7 +26,7 @@ test("missing saved workflows return to compose without discarding other selecti
     },
     EventSource: MockEventSource,
     location: { origin: "http://127.0.0.1:3000" },
-    ResizeObserver: class { observe() {} },
+    ResizeObserver: class { observe() {} disconnect() {} },
     marked: { parse: (text: string) => text },
     DOMPurify: { sanitize: () => document.createDocumentFragment() },
   });

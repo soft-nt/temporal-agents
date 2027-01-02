@@ -3,13 +3,13 @@
 const baseUrl = `http://127.0.0.1:${process.env.PORT ?? 3000}`;
 
 try {
-  const response = await fetch(`${baseUrl}/api/research-room/v1/runs?status=RUNNING&limit=10`, { signal: AbortSignal.timeout(3000) });
+  const response = await fetch(`${baseUrl}/api/test-factory/v1/runs?status=RUNNING&limit=10`, { signal: AbortSignal.timeout(3000) });
   if (response.ok) {
     const { runs } = await response.json() as {
       runs: { id: string; workflow: string; needsReview: boolean; links: { ui: string } }[];
     };
     if (runs.length) {
-      const context = ["Active research runs (use the research-room MCP tools for details):", ...runs.map((run) =>
+      const context = ["Active Test Factory runs (use the test-factory MCP tools for details):", ...runs.map((run) =>
         `- ${run.id} (${run.workflow}, ${run.needsReview ? "needs review" : "working"}) ${run.links.ui}`)].join("\n");
       console.log(process.argv.includes("--claude") ? context : JSON.stringify({ additionalContext: context }));
     }

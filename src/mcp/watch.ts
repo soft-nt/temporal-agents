@@ -18,7 +18,7 @@ export async function watchRun(
   let failures = 0;
   while (true) {
     try {
-      const response = await fetch(`${baseUrl}/api/research-room/v1/runs/${encodeURIComponent(runId)}`, {
+      const response = await fetch(`${baseUrl}/api/test-factory/v1/runs/${encodeURIComponent(runId)}`, {
         signal: AbortSignal.timeout(15000),
       });
       if (response.status === 404) return { event: "not_found", runId };

@@ -26,7 +26,7 @@ function inline(tokens: Token[], bold = false, link?: string): Segment[] {
   });
 }
 
-export async function createSummaryPdf(markdown: string, workflowId?: string): Promise<Buffer> {
+export async function createSummaryPdf(markdown: string, workflowId?: string, title = "Research summary"): Promise<Buffer> {
   const tokens = marked.lexer(markdown);
   const urls = new Set<string>();
   marked.walkTokens(tokens, (token) => {
@@ -48,7 +48,7 @@ export async function createSummaryPdf(markdown: string, workflowId?: string): P
       images.set(url, imageId && workflowId ? await readStoredImage(workflowId, imageId) : await fetchWikimediaImage(url));
     } catch {}
   }));
-  const doc = new PDFDocument({ size: "A4", margins: { top: 62, bottom: 68, left: 62, right: 62 }, bufferPages: true, info: { Title: "Research summary" } });
+  const doc = new PDFDocument({ size: "A4", margins: { top: 62, bottom: 68, left: 62, right: 62 }, bufferPages: true, info: { Title: title } });
   const font = (name: string) => fileURLToPath(new URL(`../node_modules/dejavu-fonts-ttf/ttf/${name}.ttf`, import.meta.url));
   doc.registerFont("regular", font("DejaVuSerif"))
     .registerFont("bold", font("DejaVuSerif-Bold"))
@@ -162,9 +162,9 @@ export async function createSummaryPdf(markdown: string, workflowId?: string): P
   }
 
   const width = doc.page.width - doc.page.margins.left - doc.page.margins.right;
-  doc.font("heading").fontSize(9).fillColor("#2446cf").text("COPILOT AGENT FLOW", { characterSpacing: 1.2 });
+  doc.font("heading").fontSize(9).fillColor("#2446cf").text("TEST FACTORY", { characterSpacing: 1.2 });
   doc.moveDown(1.2);
-  doc.font("heading").fontSize(28).fillColor("#15213b").text("Research summary");
+  doc.font("heading").fontSize(28).fillColor("#15213b").text(title);
   doc.moveDown(0.5);
   doc.moveTo(doc.page.margins.left, doc.y).lineTo(doc.page.margins.left + width, doc.y).lineWidth(1).strokeColor("#c9d3e2").stroke();
   doc.moveDown(1.2);
@@ -177,7 +177,7 @@ export async function createSummaryPdf(markdown: string, workflowId?: string): P
     const y = doc.page.height - 44;
     doc.moveTo(doc.page.margins.left, y - 10).lineTo(doc.page.width - doc.page.margins.right, y - 10).lineWidth(0.5).strokeColor("#c9d3e2").stroke();
     doc.font("sans").fontSize(8).fillColor("#4b5873");
-    doc.text("COPILOT AGENT FLOW  /  RESEARCH SUMMARY", doc.page.margins.left, y, { lineBreak: false });
+    doc.text(`TEST FACTORY  /  ${title.toUpperCase()}`, doc.page.margins.left, y, { lineBreak: false });
     doc.text(`${index + 1} / ${pages.count}`, doc.page.margins.left, y, { width, align: "right", lineBreak: false });
     doc.page.margins.bottom = bottomMargin;
   }

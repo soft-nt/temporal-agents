@@ -30,7 +30,7 @@ test("switching runs ignores stale progress and decision responses", async () =>
     window, document, sessionStorage: storage, Node: window.Node, HTMLElement: window.HTMLElement,
     EventSource: MockEventSource,
     location: { origin: "http://127.0.0.1:3000" },
-    ResizeObserver: class { observe() {} },
+    ResizeObserver: class { observe() {} disconnect() {} },
     marked: { parse: (text: string) => text },
     DOMPurify: { sanitize: () => document.createDocumentFragment() },
   });
@@ -41,19 +41,29 @@ test("switching runs ignores stale progress and decision responses", async () =>
   window.HTMLElement.prototype.scrollIntoView = function () {
     if (this.id === "human-controls") reviewScrolls++;
   };
-  document.querySelector<HTMLElement>("#final-step")!.getBoundingClientRect = () => ({ top: 1000 } as DOMRect);
+  window.HTMLElement.prototype.getBoundingClientRect = function () {
+    return { top: this.id === "answer-step" ? 1000 : 0 } as DOMRect;
+  };
   const question = document.querySelector<HTMLTextAreaElement>("#message")!;
   const idA = "copilot-v4-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const idB = "copilot-v4-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   const idC = "copilot-v4-cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   const waiting: FlowState = {
+    workflow: "reviewed-research",
     round: 1,
-    steps: [{ status: "completed" }, { status: "completed" }, { status: "completed" }, { status: "waiting" }, { status: "pending" }],
+    steps: [
+      { id: "draft", kind: "agent", status: "completed" }, { id: "quality", kind: "agent", status: "completed" },
+      { id: "sources", kind: "agent", status: "completed" }, { id: "review", kind: "review", status: "waiting" },
+      { id: "answer", kind: "agent", status: "pending" },
+    ],
   };
   const completed: FlowState = {
-    type: "simple",
+    workflow: "quick-research",
     round: 1,
-    steps: Array.from({ length: 5 }, (_, index) => ({ status: index === 2 || index === 3 ? "skipped" : "completed", ...(index === 4 ? { output: "answer" } : {}) })),
+    steps: [
+      { id: "draft", kind: "agent", status: "completed" }, { id: "quality", kind: "agent", status: "completed" },
+      { id: "answer", kind: "agent", status: "completed", output: "answer" },
+    ],
   };
   let resolveProgress!: (response: Response) => void;
   let resolveDecision!: (response: Response) => void;
@@ -66,7 +76,7 @@ test("switching runs ignores stale progress and decision responses", async () =>
     const url = String(input);
     if (url === "/api/agents" && init?.method === "POST") {
       assert.equal(JSON.parse(String(init.body)).message, "Question C");
-      assert.equal(JSON.parse(String(init.body)).type, "research");
+      assert.equal(JSON.parse(String(init.body)).workflow, "reviewed-research");
       return json({ workflowId: idC });
     }
     if (url.startsWith("/api/agents?section=active")) {
@@ -80,7 +90,7 @@ test("switching runs ignores stale progress and decision responses", async () =>
         if (url.includes("q=old")) return new Promise<Response>((resolve) => { resolveSearch = resolve; });
         return json({ entries: [], nextPageToken: "older", metadataUnavailable: 1 });
       }
-      return json({ entries: [{ id: idB, type: "simple", prompt: "Question B", status: "COMPLETED" }] });
+      return json({ entries: [{ id: idB, type: "quick-research", prompt: "Question B", status: "COMPLETED" }] });
     }
     if (url.includes("/decision")) return new Promise<Response>((resolve) => { resolveDecision = resolve; });
     if (url.includes(idA)) {
@@ -88,7 +98,7 @@ test("switching runs ignores stale progress and decision responses", async () =>
       if (aRequests === 1) return new Promise<Response>((resolve) => { resolveProgress = resolve; });
       return json({ status: "RUNNING", prompt: "Question A", flow: waiting });
     }
-    if (url.includes(idB)) return json({ status: "COMPLETED", type: "simple", prompt: "Question B", flow: completed });
+    if (url.includes(idB)) return json({ status: "COMPLETED", workflow: "quick-research", prompt: "Question B", flow: completed });
     if (url.includes(idC)) return json({ status: "RUNNING", prompt: "Question C", flow: waiting });
     throw new Error(`Unexpected fetch ${url}`);
   }) as typeof fetch;
@@ -101,18 +111,20 @@ test("switching runs ignores stale progress and decision responses", async () =>
   };
 
   await import("../src/chat.js");
-  const simpleChoice = document.querySelector<HTMLInputElement>('input[name="workflow-type"][value="simple"]')!;
-  const researchChoice = document.querySelector<HTMLInputElement>('input[name="workflow-type"][value="research"]')!;
+  const simpleChoice = document.querySelector<HTMLInputElement>('input[name="workflow"][value="quick-research"]')!;
+  const researchChoice = document.querySelector<HTMLInputElement>('input[name="workflow"][value="reviewed-research"]')!;
+  const map = document.querySelector<HTMLElement>("#map")!;
+  assert.deepEqual(Array.from(document.querySelectorAll(".workflow-group-name"), (name) => name.textContent), ["Research", "Testing"]);
   assert.equal(simpleChoice.checked, true);
-  assert.equal(document.querySelector<HTMLElement>("#map")!.dataset.type, "simple");
-  assert.equal(document.querySelector<HTMLElement>(".stop-sources")!.hidden, true);
-  assert.equal(document.querySelector<HTMLElement>(".stop-you")!.hidden, true);
+  assert.equal(map.dataset.workflow, "quick-research");
+  assert.equal(document.querySelector(".stop-sources"), null);
+  assert.equal(document.querySelector(".stop-review"), null);
   researchChoice.click();
-  assert.equal(document.querySelector<HTMLElement>("#map")!.dataset.type, "research");
-  assert.equal(document.querySelector<HTMLElement>(".stop-sources")!.hidden, false);
-  assert.equal(document.querySelector<HTMLElement>(".stop-you")!.hidden, false);
+  assert.equal(map.dataset.workflow, "reviewed-research");
+  assert.ok(document.querySelector(".stop-sources"));
+  assert.ok(document.querySelector(".stop-review"));
   simpleChoice.click();
-  assert.equal(document.querySelector<HTMLElement>("#map")!.dataset.type, "simple");
+  assert.equal(map.dataset.workflow, "quick-research");
   const collapse = document.querySelector<HTMLButtonElement>("#sidebar-collapse")!;
   const expand = document.querySelector<HTMLButtonElement>("#sidebar-expand")!;
   collapse.click();
@@ -133,16 +145,16 @@ test("switching runs ignores stale progress and decision responses", async () =>
   await until(() => aRequests === 1);
   document.querySelector<HTMLButtonElement>("#edit-question")!.click();
   simpleChoice.click();
-  assert.equal(document.querySelector<HTMLElement>(".stop-sources")!.hidden, true);
+  assert.equal(document.querySelector(".stop-sources"), null);
   researchChoice.click();
-  assert.equal(document.querySelector<HTMLElement>(".stop-sources")!.hidden, false);
+  assert.ok(document.querySelector(".stop-sources"));
   resolveProgress(json({ status: "RUNNING", prompt: "Question A", flow: waiting }));
   await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(document.querySelector<HTMLElement>("#map")!.dataset.type, "research");
+  assert.equal(map.dataset.workflow, "reviewed-research");
   b.click();
   await until(() => document.querySelector("#status")!.textContent!.includes("final answer"));
-  assert.equal(document.querySelector<HTMLElement>("#map")!.dataset.type, "simple");
-  assert.equal(document.querySelector("#run-workflow-type")!.textContent, "Simple · Automatic");
+  assert.equal(map.dataset.workflow, "quick-research");
+  assert.equal(document.querySelector("#run-workflow")!.textContent, "Research · Quick research");
   assert.ok(finalScrolls > 0, "explicitly selecting a completed run reveals the answer");
   assert.equal(question.value, "Question B");
   assert.equal(document.querySelector<HTMLAnchorElement>("#download-pdf")!.getAttribute("href"), `/api/agents/${idB}/pdf`);
@@ -150,7 +162,7 @@ test("switching runs ignores stale progress and decision responses", async () =>
 
   a.click();
   await until(() => !document.querySelector<HTMLElement>("#human-controls")!.hidden);
-  assert.equal(document.querySelector<HTMLElement>("#map")!.dataset.type, "research");
+  assert.equal(map.dataset.workflow, "reviewed-research");
   assert.ok(reviewScrolls > 0, "explicitly selecting a waiting run reveals its review controls");
   const feedback = document.querySelector<HTMLTextAreaElement>("#feedback")!;
   feedback.value = "Keep this feedback";

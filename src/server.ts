@@ -4,10 +4,10 @@ import { resolve } from "node:path";
 import { watch } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { Client, Connection, WorkflowNotFoundError } from "@temporalio/client";
-import type { agentFlowWorkflow } from "./temporal/workflows.js";
 import type { HumanDecision } from "./temporal/types.js";
 import { temporalAddress } from "./temporal/config.js";
 import { createRunService, readFlow, submitHumanDecision } from "./runs.js";
+import { findWorkflow } from "./workflows/registry.js";
 import { createApiRouter } from "./api.js";
 import { createMcpEndpoint } from "./mcp/server.js";
 import { createSummaryPdf } from "./pdf.js";
@@ -53,7 +53,7 @@ async function withTemporal<T>(run: (client: Client) => Promise<T>): Promise<T> 
 }
 
 function workflowHandle(client: Client, id: string) {
-  return client.workflow.getHandle<typeof agentFlowWorkflow>(id);
+  return client.workflow.getHandle(id);
 }
 
 async function resolveWorkflowId(client: Client, id: string): Promise<string> {
@@ -99,40 +99,20 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: "100kb" }));
 app.all("/mcp", mcp.handler);
-app.use("/api/research-room/v1", createApiRouter(runService));
+app.use("/api/test-factory/v1", createApiRouter(runService));
 
 app.post("/api/agents", async (req, res) => {
-  const { message, simulateFailure = false, sourceUrls = [], research, type = "research" } = req.body ?? {};
+  const { message, simulateFailure = false, workflow } = req.body ?? {};
   if (typeof message !== "string" || !message.trim() || message.length > 12000 || typeof simulateFailure !== "boolean") {
     res.status(400).json({ error: "Please enter a message of at most 12,000 characters." });
     return;
   }
-  if (!Array.isArray(sourceUrls) || sourceUrls.length > 5 || sourceUrls.some((value) => {
-    if (typeof value !== "string" || value.length > 2048) return true;
-    try {
-      const url = new URL(value);
-      return !["http:", "https:"].includes(url.protocol) || !!url.username || !!url.password;
-    } catch {
-      return true;
-    }
-  })) {
-    res.status(400).json({ error: "Provide up to five valid HTTP(S) source URLs without credentials." });
-    return;
-  }
-  if (research !== undefined && typeof research !== "boolean") {
-    res.status(400).json({ error: "Invalid research setting." });
-    return;
-  }
-  if (type !== "research" && type !== "simple") {
-    res.status(400).json({ error: "Invalid workflow type." });
-    return;
-  }
-  if (type === "simple" && (sourceUrls.length || research === false)) {
-    res.status(400).json({ error: "Simple workflows use Wikipedia research and do not accept source URLs." });
+  if (!findWorkflow(workflow)) {
+    res.status(400).json({ error: "Choose a workflow." });
     return;
   }
   try {
-    const started = await runService.start(message, type, { simulateFailure, sourceUrls, research });
+    const started = await runService.start(message, workflow, { simulateFailure });
     const workflowId = started.id;
     res.status(202).json({ workflowId });
   } catch (error) {
@@ -165,7 +145,7 @@ app.get("/api/agents", async (req, res) => {
       res.status(400).json({ error: "Invalid history page." });
       return;
     }
-    console.error("Could not retrieve research history:", error);
+    console.error("Could not retrieve run history:", error);
     res.status(503).json({ error: "Could not load history. Check that Temporal is running." });
   }
 });
@@ -197,14 +177,15 @@ app.get("/api/agents/:id", async (req, res) => {
     return;
   }
   try {
-    const { id, status, flow, temporalUrl, metadata, type } = await withTemporal(async (temporal) => {
+    const { id, status, flow, temporalUrl, metadata, workflow } = await withTemporal(async (temporal) => {
       const id = await resolveWorkflowId(temporal, req.params.id);
-      const { description, flow } = await readFlow(temporal, id);
-      const metadata = req.query.metadata === "1" ? await readRunMetadata(temporal, id, description.runId) : {};
-      return { id, status: description.status.name, flow, temporalUrl: temporalTimelineUrl(id, description.runId), metadata,
-        type: description.type === "simpleAgentFlowWorkflow" ? "simple" : "research" };
+      const { description, adapter, flow } = await readFlow(temporal, id);
+      const needsMetadata = req.query.metadata === "1" || !(flow?.workflow ?? adapter?.workflow);
+      const { workflow: started, ...metadata } = needsMetadata ? await readRunMetadata(temporal, id, description.runId) : {};
+      return { id, status: description.status.name, flow, temporalUrl: temporalTimelineUrl(id, description.runId),
+        metadata: req.query.metadata === "1" ? metadata : {}, workflow: flow?.workflow ?? adapter?.workflow ?? started };
     });
-    res.set("Cache-Control", "no-store").json({ id, status, flow, temporalUrl, type, ...metadata });
+    res.set("Cache-Control", "no-store").json({ id, status, flow, temporalUrl, workflow, ...metadata });
   } catch (error) {
     if (error instanceof WorkflowNotFoundError) {
       res.status(404).json({ error: "Workflow not found. The Temporal development server may have restarted." });
@@ -234,18 +215,19 @@ app.get("/api/agents/:id/pdf", async (req, res) => {
     return;
   }
   try {
-    const flow = await withTemporal(async (temporal) => {
-      const handle = workflowHandle(temporal, req.params.id);
-      if ((await handle.describe()).status.name !== "COMPLETED") return undefined;
-      return handle.result();
+    const run = await withTemporal(async (temporal) => {
+      const { description, flow } = await readFlow(temporal, req.params.id);
+      return description.status.name === "COMPLETED" ? flow : undefined;
     });
-    const output = flow?.steps[4]?.output;
+    const output = run?.steps.at(-1)?.output;
     if (!output) {
       res.status(409).json({ error: "The final answer is not available yet." });
       return;
     }
-    const pdf = await createSummaryPdf(output, req.params.id);
-    res.set({ "Content-Type": "application/pdf", "Content-Disposition": 'attachment; filename="research-summary.pdf"', "Cache-Control": "no-store" }).send(pdf);
+    const title = findWorkflow(run.workflow)?.outputTitle ?? "Result";
+    const pdf = await createSummaryPdf(output, req.params.id, title);
+    const filename = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.pdf`;
+    res.set({ "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${filename}"`, "Cache-Control": "no-store" }).send(pdf);
   } catch (error) {
     if (error instanceof WorkflowNotFoundError) {
       res.status(404).json({ error: "Workflow not found. The Temporal development server may have restarted." });
@@ -291,7 +273,7 @@ let closeDevReload = () => {};
 if (process.env.DEV_RELOAD === "1") {
   const listeners = new Set<express.Response>();
   let reloadTimer: ReturnType<typeof setTimeout> | undefined;
-  const watchers = ["public", "dist", "dist/temporal"].map((directory) =>
+  const watchers = ["public", "dist", "dist/temporal", "dist/workflows"].map((directory) =>
     watch(resolve(root, directory), () => {
       clearTimeout(reloadTimer);
       reloadTimer = setTimeout(() => {
