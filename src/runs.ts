@@ -190,14 +190,21 @@ export function createRunService({ getClient, appUrl, timelineUrl }: RunServiceO
   return {
     catalog: () => workflowCatalog(),
 
-    async start(question: unknown, workflow: unknown) {
+    async start(
+      question: unknown,
+      workflow: unknown,
+      options: { simulateFailure?: boolean; sourceUrls?: string[]; research?: boolean } = {},
+    ) {
       const message = text(question, "question", 12000);
       if (workflow !== "simple" && workflow !== "research") {
         throw new RunError(400, "workflow must be 'simple' or 'research'.");
       }
+      const simulateFailure = options.simulateFailure ?? false;
+      const sourceUrls = options.sourceUrls ?? [];
+      const research = options.research;
       return guard(async (client) => {
         const id = await client.connection.withDeadline(Date.now() + 10000, () =>
-          startWorkflow(client, workflow, message));
+          startWorkflow(client, workflow, message, simulateFailure, sourceUrls, research));
         return { id, workflow, links: { ui: uiUrl(id) } };
       });
     },

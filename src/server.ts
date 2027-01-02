@@ -7,7 +7,7 @@ import { Client, Connection, WorkflowNotFoundError } from "@temporalio/client";
 import type { agentFlowWorkflow } from "./temporal/workflows.js";
 import type { HumanDecision } from "./temporal/types.js";
 import { temporalAddress } from "./temporal/config.js";
-import { createRunService, readFlow, startWorkflow, submitHumanDecision } from "./runs.js";
+import { createRunService, readFlow, submitHumanDecision } from "./runs.js";
 import { createApiRouter } from "./api.js";
 import { createMcpEndpoint } from "./mcp/server.js";
 import { createSummaryPdf } from "./pdf.js";
@@ -132,8 +132,8 @@ app.post("/api/agents", async (req, res) => {
     return;
   }
   try {
-    const workflowId = await withTemporal((temporal) =>
-      startWorkflow(temporal, type, message.trim(), simulateFailure, sourceUrls, research));
+    const started = await runService.start(message, type, { simulateFailure, sourceUrls, research });
+    const workflowId = started.id;
     res.status(202).json({ workflowId });
   } catch (error) {
     console.error("Temporal workflow failed:", error);

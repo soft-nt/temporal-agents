@@ -21,6 +21,8 @@ const toolActivities = proxyActivities<typeof fakeTools>({
   retry: { maximumAttempts: 2 },
 });
 
+const pendingSteps = () => Array.from({ length: 5 }, () => ({ status: "pending" as const }));
+
 export async function agentFlowWorkflow(request: string, simulateFailure = false, sourceUrls: string[] = [], research = false) {
   const namedActivities = patched("named-agent-activities-v1");
   const fakeToolsEnabled = patched("fake-agent-tools-v1");
@@ -40,7 +42,7 @@ export async function agentFlowWorkflow(request: string, simulateFailure = false
   const state: FlowState = {
     round: 1,
     ...(roundHistoryEnabled ? { rounds: [{ round: 1, type: "request" as const, text: request }] } : {}),
-    steps: Array.from({ length: 5 }, () => ({ status: "pending" })),
+    steps: pendingSteps(),
   };
   let decision: HumanDecision | undefined;
   setHandler(defineQuery<FlowState>("flowState"), () => state);
@@ -152,7 +154,7 @@ export async function agentFlowWorkflow(request: string, simulateFailure = false
       state.rounds?.push({ round: state.round + 1, type: "revision", text: selected.feedback!.trim() });
     }
     state.round++;
-    state.steps = Array.from({ length: 5 }, () => ({ status: "pending" }));
+    state.steps = pendingSteps();
   }
 }
 

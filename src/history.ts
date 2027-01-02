@@ -10,6 +10,21 @@ export type HistoryEntry = RunMetadata & {
   startedAt?: string;
 };
 
+const metadataCache = new Map<string, { value: RunMetadata; expiresAt: number }>();
+const metadataCacheTtlMs = 30_000;
+
+function cacheMetadata(key: string, value: RunMetadata, ttlMs: number) {
+  const now = Date.now();
+  for (const [cacheKey, entry] of metadataCache) {
+    if (entry.expiresAt <= now) metadataCache.delete(cacheKey);
+  }
+  if (metadataCache.size >= 500) {
+    const oldest = metadataCache.keys().next();
+    if (!oldest.done) metadataCache.delete(oldest.value);
+  }
+  metadataCache.set(key, { value, expiresAt: now + ttlMs });
+}
+
 const statuses = ["UNSPECIFIED", "RUNNING", "COMPLETED", "FAILED", "CANCELLED", "TERMINATED", "CONTINUED_AS_NEW", "TIMED_OUT", "PAUSED"];
 export const historyStatuses = ["COMPLETED", "FAILED", "CANCELLED", "TERMINATED", "TIMED_OUT"] as const;
 export type HistoryStatus = typeof historyStatuses[number];
@@ -18,6 +33,9 @@ const temporalStatus: Record<HistoryStatus, string> = {
 };
 
 export async function readRunMetadata(client: Client, id: string, runId?: string): Promise<RunMetadata> {
+  const cacheKey = `${client.workflow.options.namespace}:${id}:${runId ?? ""}`;
+  const cached = metadataCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
   try {
     const response = await client.connection.withDeadline(Date.now() + 3000, () =>
       client.workflowService.getWorkflowExecutionHistory({
@@ -29,12 +47,16 @@ export async function readRunMetadata(client: Client, id: string, runId?: string
     const payloads = response.history?.events?.[0]?.workflowExecutionStartedEventAttributes?.input?.payloads;
     const prompt = fromPayloadsAtIndex<unknown>(defaultPayloadConverter, 0, payloads);
     const simulateFailure = fromPayloadsAtIndex<unknown>(defaultPayloadConverter, 1, payloads);
-    return {
+    const value = {
       ...(typeof prompt === "string" ? { prompt } : {}),
       ...(typeof simulateFailure === "boolean" ? { simulateFailure } : {}),
     };
+    cacheMetadata(cacheKey, value, metadataCacheTtlMs);
+    return value;
   } catch {
-    return {};
+    const value = {};
+    cacheMetadata(cacheKey, value, 5_000);
+    return value;
   }
 }
 

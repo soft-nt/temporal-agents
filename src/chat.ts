@@ -1,6 +1,14 @@
 import { createFlowMap } from "./flow-map.js";
 import { renderOutput, setContent, setText } from "./browser-dom.js";
 import type { FlowState, HumanDecision, WorkflowType } from "./temporal/types.js";
+import {
+  createPageState,
+  readRun as readBrowserRun,
+  saveRun as saveBrowserRun,
+  type HistoryEntry,
+  type Page,
+  type SavedRun,
+} from "./browser-state.js";
 
 const form = document.querySelector<HTMLFormElement>("#workflow-form")!;
 const input = document.querySelector<HTMLTextAreaElement>("#message")!;
@@ -70,20 +78,14 @@ const idleStatus = status.textContent!;
 const storageKey = "copilot-agent-flow-run-v4";
 type Step = FlowState["steps"][number];
 type Tool = NonNullable<Step["tools"]>[number];
-type SavedRun = { id: string; prompt: string; simulateFailure: boolean; type?: WorkflowType };
 let workflowId: string | undefined;
 let latest: FlowState | undefined;
 let submittedRound: number | undefined;
 let decisionBusy = false;
 let followed: string | undefined;
 let selection = 0;
-type HistoryEntry = { id: string; type?: string; prompt?: string; simulateFailure?: boolean; status: string; startedAt?: string };
 type LiveSummary = { id: string; status: string; attention: "review" | "working" | "unknown"; stale: boolean };
-type Page = { entries: HistoryEntry[]; cursor?: string; next?: string; previous: (string | undefined)[]; generation: number };
-const pages: Record<"active" | "history", Page> = {
-  active: { entries: [], previous: [], generation: 0 },
-  history: { entries: [], previous: [], generation: 0 },
-};
+const pages = createPageState();
 const summaries = new Map<string, LiveSummary>();
 const feedbackDrafts = new Map<string, string>();
 let composeDraft = { text: input.value, simulateFailure: simulateFailure.checked, type: "simple" as WorkflowType };
@@ -94,22 +96,11 @@ let reloadTimer: ReturnType<typeof setTimeout> | undefined;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
 function saveRun(run?: SavedRun) {
-  try {
-    if (run) sessionStorage.setItem(storageKey, JSON.stringify(run));
-    else sessionStorage.removeItem(storageKey);
-  } catch {
-    // The current run still works if browser storage is unavailable.
-  }
+  saveBrowserRun(storageKey, run);
 }
 
 function readRun(): SavedRun | undefined {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? "null") as SavedRun | null;
-    return saved && typeof saved.id === "string" && typeof saved.prompt === "string" &&
-      typeof saved.simulateFailure === "boolean" ? saved : undefined;
-  } catch {
-    return undefined;
-  }
+  return readBrowserRun(storageKey);
 }
 
 function setStatus(text: string, tone: "info" | "error" = "info") {

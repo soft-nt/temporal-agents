@@ -31,7 +31,7 @@ export class LiveMonitor {
     if (!watch) {
       watch = { controller: new AbortController(), listeners: new Set(), refreshing: false, dirty: false };
       this.watches.set(id, watch);
-      watch.reconcileTimer = setInterval(() => this.schedule(id, watch!), 15000);
+      watch.reconcileTimer = setInterval(() => this.schedule(id, watch!), 30000);
       void this.follow(id, watch);
       this.schedule(id, watch, 0);
     }
