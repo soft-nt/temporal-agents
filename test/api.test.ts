@@ -36,7 +36,7 @@ test("API reports running and failed runs without exposing agent prompts", async
   assert.equal(review.question, "Why is the sky blue?");
   assert.deepEqual(review.feedbackHistory, [{ round: 2, feedback: "Shorter" }]);
   assert.deepEqual(review.availableContent, ["draft", "quality", "sources"]);
-  assert.equal(review.links.ui, `http://app/?run=${reviewId}`);
+  assert.equal(review.links.ui, `http://app/session/${reviewId.replace("copilot-v4-", "")}`);
   assert.doesNotMatch(JSON.stringify(review), /SECRET/);
 
   assert.equal((await api.call(`/runs/${reviewId}/content?part=sources`)).body.content, "Source notes");
@@ -63,6 +63,10 @@ test("API validates starts and history filters", async (t) => {
   assert.equal(api.started.length, 0);
   assert.equal((await api.call("/runs", { question: " Q ", workflow: "research" })).status, 202);
   assert.deepEqual(api.started[0], { type: "agentFlowWorkflow", args: ["Q", false, [], true] });
+  const start = (await api.call("/runs", { question: "Clean URL", workflow: "simple" })).body;
+  assert.match(start.id, /^[0-9a-f-]{36}$/);
+  assert.equal(start.links.ui, `http://app/session/${start.id}`);
+  assert.doesNotMatch(start.links.ui, /copilot/i);
 
   const list = (await api.call("/runs?status=FAILED&startedAfter=2027-01-01")).body;
   assert.match(api.queries.at(-1)!, /ExecutionStatus = 'Failed' AND StartTime >= '2027-01-01T00:00:00.000Z'/);

@@ -20,6 +20,7 @@ const flowHeading = document.querySelector<HTMLElement>("#flow-heading")!;
 const send = document.querySelector<HTMLButtonElement>("#send")!;
 const reset = document.querySelector<HTMLButtonElement>("#reset")!;
 const status = document.querySelector<HTMLParagraphElement>("#status")!;
+const sessionLink = document.querySelector<HTMLAnchorElement>("#session-link")!;
 const temporalLink = document.querySelector<HTMLAnchorElement>("#temporal-link")!;
 const roundLabel = document.querySelector<HTMLElement>("#round")!;
 const loopNote = document.querySelector<HTMLElement>("#loop-note")!;
@@ -114,6 +115,23 @@ function readRun(): SavedRun | undefined {
 function setStatus(text: string, tone: "info" | "error" = "info") {
   status.dataset.tone = tone;
   setText(status, text);
+}
+
+function setSessionUrl(id: string, replace = false) {
+  const publicId = id.replace(/^copilot-v4-/, "");
+  const path = `/session/${encodeURIComponent(publicId)}`;
+  if (window.location.pathname !== path || window.location.search || window.location.hash) {
+    if (replace) window.history.replaceState(null, "", path);
+    else window.history.pushState(null, "", path);
+  }
+  sessionLink.href = path;
+  sessionLink.hidden = false;
+}
+
+function clearSessionUrl() {
+  window.history.replaceState(null, "", "/");
+  sessionLink.removeAttribute("href");
+  sessionLink.hidden = true;
 }
 
 function fitInput() {
@@ -387,6 +405,8 @@ function updateFlow(state: FlowState) {
 function resetFlow() {
   latest = undefined;
   decisionBusy = false;
+  sessionLink.hidden = true;
+  sessionLink.removeAttribute("href");
   temporalLink.hidden = true;
   temporalLink.removeAttribute("href");
   submittedRound = undefined;
@@ -405,8 +425,9 @@ async function responseData<T>(response: Response): Promise<T> {
 
 async function monitor(id: string, generation: number, reveal: boolean) {
   let first = true;
+  let runId = id;
   while (true) {
-    const progress = await fetch(`/api/agents/${encodeURIComponent(id)}${first ? "?metadata=1" : ""}`);
+    const progress = await fetch(`/api/agents/${encodeURIComponent(runId)}${first ? "?metadata=1" : ""}`);
     if (generation !== selection) return;
     if (progress.status === 404) {
       if (form.dataset.mode === "compose") {
@@ -422,6 +443,7 @@ async function monitor(id: string, generation: number, reveal: boolean) {
       selection++;
       workflowId = undefined;
       saveRun();
+      clearSessionUrl();
       downloadPdf.hidden = true;
       downloadPdf.removeAttribute("href");
       setMode("compose");
@@ -434,17 +456,19 @@ async function monitor(id: string, generation: number, reveal: boolean) {
       void loadPage("history", true);
       return;
     }
-    const data = await responseData<{ status: string; flow?: FlowState; temporalUrl?: string; prompt?: string; simulateFailure?: boolean; type?: WorkflowType }>(progress);
+    const data = await responseData<{ id?: string; status: string; flow?: FlowState; temporalUrl?: string; prompt?: string; simulateFailure?: boolean; type?: WorkflowType }>(progress);
     if (generation !== selection) return;
     if (first) {
       first = false;
+      runId = data.id ?? runId;
+      workflowId = runId;
       if (form.dataset.mode === "run") {
         setWorkflowType(data.type ?? data.flow?.type ?? "research");
         if (data.prompt) input.value = data.prompt;
         if (typeof data.simulateFailure === "boolean") simulateFailure.checked = data.simulateFailure;
       }
       updateCharacterCount();
-      saveRun({ id, prompt: data.prompt ?? input.value, simulateFailure: data.simulateFailure ?? simulateFailure.checked, type: getWorkflowType() });
+      saveRun({ id: runId, prompt: data.prompt ?? input.value, simulateFailure: data.simulateFailure ?? simulateFailure.checked, type: getWorkflowType() });
     }
     if (data.temporalUrl) {
       temporalLink.href = data.temporalUrl;
@@ -518,6 +542,7 @@ function openRun(run: HistoryEntry | SavedRun, reveal = false) {
   workflowId = run.id;
   setWorkflowType(run.type === "simple" ? "simple" : "research");
   resetFlow();
+  setSessionUrl(run.id);
   feedback.value = feedbackDrafts.get(run.id) ?? "";
   downloadPdf.hidden = true;
   input.value = run.prompt ?? "Research question unavailable";
@@ -792,6 +817,7 @@ form.addEventListener("submit", async (event) => {
   resetFlow();
   workflowId = undefined;
   saveRun();
+  clearSessionUrl();
   downloadPdf.hidden = true;
   setStatus("Starting workflow...");
   try {
@@ -807,6 +833,7 @@ form.addEventListener("submit", async (event) => {
     void loadPage("active", true);
     if (generation !== selection) return;
     workflowId = started.workflowId;
+    setSessionUrl(workflowId);
     saveRun({ id: workflowId, prompt, simulateFailure: failureSetting, type: selectedType });
     setBusy(false);
     await track(workflowId, generation);
@@ -870,6 +897,7 @@ editQuestion.addEventListener("click", () => {
   selection++;
   workflowId = undefined;
   saveRun();
+  clearSessionUrl();
   downloadPdf.hidden = true;
   setMode("compose");
   resetFlow();
@@ -900,6 +928,7 @@ reset.addEventListener("click", () => {
   selection++;
   workflowId = undefined;
   saveRun();
+  clearSessionUrl();
   downloadPdf.hidden = true;
   input.value = composeDraft.text;
   setMode("compose");
@@ -934,10 +963,11 @@ updateCharacterCount();
 setWorkflowType(getWorkflowType());
 resetFlow();
 const linked = new URLSearchParams(window.location.search).get("run");
-if (linked && /^[\w-]{1,200}$/.test(linked)) {
-  // Drop the parameter so a later refresh keeps whichever run is selected then.
-  window.history.replaceState(null, "", window.location.pathname);
-  openRun(saved?.id === linked ? saved : { id: linked, prompt: "Research question unavailable", simulateFailure: false }, true);
+const pathSession = window.location.pathname.match(/^\/session\/([\w-]{1,200})\/?$/)?.[1];
+const sessionId = pathSession ?? (linked && /^[\w-]{1,200}$/.test(linked) ? linked : undefined);
+if (sessionId) {
+  openRun(saved?.id === sessionId ? saved : { id: sessionId, prompt: "Research question unavailable", simulateFailure: false }, true);
+  if (!pathSession) setSessionUrl(sessionId, true);
 } else if (saved) {
   openRun(saved);
 }

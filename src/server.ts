@@ -56,6 +56,18 @@ function workflowHandle(client: Client, id: string) {
   return client.workflow.getHandle<typeof agentFlowWorkflow>(id);
 }
 
+async function resolveWorkflowId(client: Client, id: string): Promise<string> {
+  try {
+    await client.connection.withDeadline(Date.now() + 5000, () => workflowHandle(client, id).describe());
+    return id;
+  } catch (error) {
+    if (!(error instanceof WorkflowNotFoundError) || id.startsWith("copilot-v4-")) throw error;
+    const legacyId = `copilot-v4-${id}`;
+    await client.connection.withDeadline(Date.now() + 5000, () => workflowHandle(client, legacyId).describe());
+    return legacyId;
+  }
+}
+
 let temporalClientPromise: Promise<{ connection: Connection; client: Client }> | undefined;
 const liveMonitor = new LiveMonitor(() => withTemporal(async (client) => client));
 const liveConnections = new Set<express.Response>();
@@ -185,13 +197,14 @@ app.get("/api/agents/:id", async (req, res) => {
     return;
   }
   try {
-    const { status, flow, temporalUrl, metadata, type } = await withTemporal(async (temporal) => {
-      const { description, flow } = await readFlow(temporal, req.params.id);
-      const metadata = req.query.metadata === "1" ? await readRunMetadata(temporal, req.params.id, description.runId) : {};
-      return { status: description.status.name, flow, temporalUrl: temporalTimelineUrl(req.params.id, description.runId), metadata,
+    const { id, status, flow, temporalUrl, metadata, type } = await withTemporal(async (temporal) => {
+      const id = await resolveWorkflowId(temporal, req.params.id);
+      const { description, flow } = await readFlow(temporal, id);
+      const metadata = req.query.metadata === "1" ? await readRunMetadata(temporal, id, description.runId) : {};
+      return { id, status: description.status.name, flow, temporalUrl: temporalTimelineUrl(id, description.runId), metadata,
         type: description.type === "simpleAgentFlowWorkflow" ? "simple" : "research" };
     });
-    res.set("Cache-Control", "no-store").json({ status, flow, temporalUrl, type, ...metadata });
+    res.set("Cache-Control", "no-store").json({ id, status, flow, temporalUrl, type, ...metadata });
   } catch (error) {
     if (error instanceof WorkflowNotFoundError) {
       res.status(404).json({ error: "Workflow not found. The Temporal development server may have restarted." });
@@ -304,6 +317,18 @@ if (process.env.DEV_RELOAD === "1") {
 }
 app.get("/vendor/marked.js", (_req, res) => res.sendFile(resolve(root, "node_modules/marked/lib/marked.umd.js")));
 app.get("/vendor/purify.js", (_req, res) => res.sendFile(resolve(root, "node_modules/dompurify/dist/purify.min.js")));
+app.get("/session/:id", (req, res) => {
+  if (!validWorkflowId(req.params.id)) {
+    res.sendStatus(404);
+    return;
+  }
+  void readFile(resolve(root, "public/index.html"), "utf8")
+    .then((html) => res.set("Cache-Control", "no-store").type("html").send(html))
+    .catch((error) => {
+      console.error("Could not load session page:", error);
+      res.sendStatus(500);
+    });
+});
 app.use(express.static(resolve(root, "public")));
 app.use("/assets", express.static(resolve(root, "dist")));
 

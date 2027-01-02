@@ -54,7 +54,7 @@ test("MCP submits a decision only after the user confirms it", async (t) => {
   ] as (ElicitResult | undefined)[]) {
     const { result } = await approve(t, app.baseUrl, answer);
     assert.equal(result.submitted, false);
-    assert.equal(result.decideInUi, `http://app/?run=${reviewId}`);
+    assert.equal(result.decideInUi, `http://app/session/${reviewId.replace("copilot-v4-", "")}`);
   }
   assert.deepEqual(app.decisions, []);
 
@@ -86,7 +86,7 @@ test("MCP starts independent runs without waiting for them", async (t) => {
   assert.notEqual(runs[0].id, runs[1].id);
   for (const run of runs) {
     assert.equal(run.watchCommand, `watch ${run.id}`);
-    assert.equal(run.links.ui, `http://app/?run=${run.id}`);
+    assert.equal(run.links.ui, `http://app/session/${run.id.replace("copilot-v4-", "")}`);
   }
   assert.deepEqual(app.started.map(({ args }) => args[0]).sort(), ["London", "Paris"]);
 });

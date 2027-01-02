@@ -3,10 +3,10 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { JSDOM } from "jsdom";
 
-test("a ?run= link opens that run instead of the saved one", async () => {
+test("a permanent session link opens that run instead of the saved one", async () => {
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
-  const linked = "copilot-v4-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-  const { window } = new JSDOM(html, { url: `http://127.0.0.1:3000/?run=${linked}` });
+  const linked = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const { window } = new JSDOM(html, { url: `http://127.0.0.1:3000/session/${linked}` });
   const { document } = window;
   const key = "copilot-agent-flow-run-v4";
   const saved = new Map([[key, JSON.stringify({ id: "other", prompt: "Saved", simulateFailure: false })]]);
@@ -45,6 +45,7 @@ test("a ?run= link opens that run instead of the saved one", async () => {
   assert.ok(requested.includes(`/api/agents/${linked}?metadata=1`));
   assert.equal(document.querySelector<HTMLTextAreaElement>("#message")!.value, "Linked question");
   assert.equal(JSON.parse(saved.get(key)!).id, linked);
-  assert.equal(window.location.search, "");
+  assert.equal(window.location.pathname, `/session/${linked}`);
+  assert.equal(document.querySelector<HTMLAnchorElement>("#session-link")!.href, `http://127.0.0.1:3000/session/${linked}`);
   window.close();
 });

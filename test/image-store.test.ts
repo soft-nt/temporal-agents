@@ -6,8 +6,9 @@ import { formatAgentResponse } from "../src/temporal/activities.js";
 const workflowId = "copilot-v4-123e4567-e89b-42d3-a456-426614174000";
 const imageId = "123e4567-e89b-42d3-a456-426614174001.png";
 
-test("validWorkflowId accepts only copilot workflow IDs", () => {
+test("validWorkflowId accepts current and legacy workflow IDs", () => {
   assert.equal(validWorkflowId(workflowId), true);
+  assert.equal(validWorkflowId("123e4567-e89b-42d3-a456-426614174000"), true);
   assert.equal(validWorkflowId("other-123e4567-e89b-42d3-a456-426614174000"), false);
 });
 

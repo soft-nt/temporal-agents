@@ -23,7 +23,7 @@ export async function startWorkflow(
   client: Client, type: WorkflowType, message: string, simulateFailure = false,
   sourceUrls: string[] = [], research?: boolean,
 ): Promise<string> {
-  const workflowId = `copilot-v4-${randomUUID()}`;
+  const workflowId = randomUUID();
   if (type === "simple") {
     await client.workflow.start<typeof simpleAgentFlowWorkflow>("simpleAgentFlowWorkflow", {
       taskQueue, workflowId, args: [message, simulateFailure],
@@ -108,7 +108,7 @@ function failureMessage(error: unknown): string {
 
 /** Caller-facing view of runs for the API and MCP server. Agent prompts are never included. */
 export function createRunService({ getClient, appUrl, timelineUrl }: RunServiceOptions) {
-  const uiUrl = (id: string) => `${appUrl}/?run=${id}`;
+  const uiUrl = (id: string) => `${appUrl}/session/${id.replace(/^copilot-v4-/, "")}`;
 
   async function guard<T>(operation: (client: Client) => Promise<T>): Promise<T> {
     try {
