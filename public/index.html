@@ -85,17 +85,24 @@
         <label class="sr-only" for="message">Your request</label>
         <textarea id="message" rows="2" maxlength="12000" placeholder="Describe what you want to get done" required></textarea>
         <button id="edit-question" class="text-button" type="button" hidden>Edit and run again</button>
+        <p id="examples" class="examples"></p>
         <fieldset class="workflow-picker">
           <legend>Choose a workflow</legend>
           <div id="workflow-groups"></div>
         </fieldset>
         <div class="ask-actions">
-          <button id="send" class="primary-button" type="submit">Start workflow</button>
-          <button id="suggest" class="secondary-button" type="button" title="Uses one extra Copilot request">Suggest a workflow</button>
-          <p id="examples" class="examples"></p>
+          <div class="action-main">
+            <div class="action-buttons">
+              <button id="send" class="primary-button" type="submit">Start workflow</button>
+              <button id="suggest" class="secondary-button" type="button">Suggest a workflow</button>
+            </div>
+            <div class="action-context">
+              <p id="data-note" class="action-note"></p>
+              <p class="suggest-hint">Suggest uses one extra Copilot request. Nothing starts until you confirm.</p>
+            </div>
+          </div>
           <p class="typing-hint"><span id="character-count">0 / 12,000</span><span class="key-hint">Shift+Enter for a new line</span></p>
         </div>
-        <p class="suggest-hint">Suggesting uses one extra Copilot request. Nothing starts until you confirm.</p>
         <p id="suggestion-message" class="suggestion-message" role="status"></p>
         <section id="suggestion" class="suggestion" aria-labelledby="suggestion-title" hidden>
           <p class="suggestion-eyebrow">Suggested workflow</p>
@@ -108,13 +115,6 @@
             <button id="suggestion-dismiss" class="text-button" type="button">Dismiss</button>
           </div>
         </section>
-        <div class="fine-print">
-          <p id="data-note"></p>
-          <details class="demo-options">
-            <summary>Demo options</summary>
-            <label><input type="checkbox" id="simulate-failure"> Simulate a review-step failure and retry</label>
-          </details>
-        </div>
       </form>
 
       <section id="flow" class="flow" aria-labelledby="flow-heading">

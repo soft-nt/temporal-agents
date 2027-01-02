@@ -8,7 +8,7 @@ export const quickResearch: WorkflowDefinition = {
   tag: "Automatic",
   description: "Research and quality review, then a final answer. No separate fact-check or approval.",
   whenToUse: "Quick, lower-cost factual answers from Wikipedia that need no sign-off. Runs to completion on its own.",
-  placeholder: "Ask a clear, focused research question",
+  placeholder: "Describe what you want to do",
   examples: researchExamples,
   dataNote: researchDataNote,
   outputTitle: "Research summary",

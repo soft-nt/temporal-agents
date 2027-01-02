@@ -6,10 +6,10 @@ export const testPlan: WorkflowDefinition = {
   id: "test-plan",
   group: "testing",
   title: "Test planning",
-  tag: "Your decision",
+  tag: "Human approval",
   description: "Drafts a test plan from your description, reviews coverage and risk, and waits for your approval.",
   whenToUse: "Planning how to test a feature, change, bug fix or requirement described in the request. It writes a test plan; it cannot read a repository or run tests.",
-  placeholder: "Describe the feature or change to test, including its expected behavior",
+  placeholder: "Describe what you want to do",
   examples: [
     { label: "Password reset", prompt: "Plan the tests for a password reset flow: a user requests a link by email, the link expires after 30 minutes and works once, and the new password must be at least 12 characters." },
     { label: "Upload limit", prompt: "Plan the tests for a file upload that accepts PNG and JPEG files up to 5 MB, shows progress, and can be cancelled." },

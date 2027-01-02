@@ -64,7 +64,7 @@ test("missing saved workflows return to compose without discarding other selecti
   await until(() => form.dataset.mode === "compose" && !saved.has(key));
   assert.equal(input.value, "Earlier question");
   assert.equal(input.readOnly, false);
-  assert.equal(document.querySelector<HTMLInputElement>("#simulate-failure")!.checked, true);
+  assert.equal(document.querySelector<HTMLInputElement>("#simulate-failure")!.checked, false);
   assert.match(document.querySelector("#status")!.textContent!, /no longer available/);
   assert.doesNotMatch(document.querySelector("#status")!.textContent!, /Refresh to reconnect/);
 

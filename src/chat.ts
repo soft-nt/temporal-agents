@@ -163,7 +163,7 @@ function showWorkflow(definition: WorkflowDefinition) {
   input.placeholder = definition.placeholder;
   dataNote.textContent = definition.dataNote;
   const label = document.createElement("span");
-  label.textContent = "Or try";
+  label.textContent = "Try an example";
   examples.replaceChildren(label, ...definition.examples.map((example) => {
     const chip = document.createElement("button");
     chip.type = "button";
@@ -184,6 +184,7 @@ function setWorkflow(id: string | undefined) {
   const definition = findWorkflow(id);
   if (!definition) return;
   workflowOptions.forEach((option) => { option.checked = option.value === definition.id; });
+  if (!definition.simulateFailureDemo) simulateFailure.checked = false;
   runWorkflow.textContent = workflowLabel(definition);
   showWorkflow(definition);
 }
@@ -922,7 +923,7 @@ void loadPage("active");
 void loadPage("history");
 
 async function startRun(prompt: string, selected: string) {
-  const failureSetting = simulateFailure.checked;
+  const failureSetting = simulateFailure.checked && findWorkflow(selected)?.simulateFailureDemo === true;
   composeDraft = { text: input.value, simulateFailure: failureSetting, workflow: selected };
   const generation = ++selection;
   setBusy(true);

@@ -10,6 +10,19 @@ function element<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+function approvalIcon(): SVGSVGElement {
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  icon.setAttribute("class", "approval-icon");
+  icon.setAttribute("viewBox", "0 0 16 16");
+  icon.setAttribute("aria-hidden", "true");
+  const person = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  person.setAttribute("d", "M6 7a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM1.5 14a4.5 4.5 0 0 1 7.1-3.7");
+  const check = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  check.setAttribute("d", "m9 11.5 1.7 1.7 3.8-4.3");
+  icon.append(person, check);
+  return icon;
+}
+
 /** The workflow radios, one block per group. */
 export function renderPicker(container: HTMLElement) {
   container.replaceChildren(...Object.entries(groups).flatMap(([group, label]) => {
@@ -18,12 +31,22 @@ export function renderPicker(container: HTMLElement) {
     return [element("div", { class: "workflow-group", role: "group", "aria-label": label, "data-group": group },
       element("p", { class: "workflow-group-name" }, label),
       element("div", { class: "workflow-options" }, ...members.map((workflow) =>
-        element("label", { class: "workflow-option" },
-          element("input", { type: "radio", name: "workflow", value: workflow.id }),
-          element("span", { class: "workflow-option-content" },
+        element("div", { class: "workflow-option" },
+          element("label", { class: "workflow-option-choice" },
+            element("input", { type: "radio", name: "workflow", value: workflow.id }),
             element("span", { class: "workflow-option-title" },
-              `${workflow.title} `, element("span", { class: "workflow-option-tag" }, workflow.tag)),
-            element("span", { class: "workflow-option-description" }, workflow.description),
+              `${workflow.title} `,
+              element("span", { class: "workflow-option-tag" },
+                ...(workflow.tag === "Human approval" ? [approvalIcon(), workflow.tag] : [workflow.tag])),
+            ),
+          ),
+          ...(workflow.simulateFailureDemo ? [element("label", { class: "workflow-option-demo" },
+            element("input", { type: "checkbox", id: "simulate-failure" }),
+            "Simulate a review-step failure and retry",
+          )] : []),
+          element("details", { class: "workflow-option-details" },
+            element("summary", {}, "Details"),
+            element("p", { class: "workflow-option-description" }, workflow.description),
           ),
         ))),
     )];

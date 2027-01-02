@@ -39,6 +39,7 @@ export type WorkflowDefinition = {
   title: string;
   tag: string;
   description: string;
+  simulateFailureDemo?: boolean;
   /** Shown by list_workflows and read by the router agent. */
   whenToUse: string;
   placeholder: string;
