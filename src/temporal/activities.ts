@@ -27,8 +27,9 @@ const wikipediaInstructions: Record<Role, string> = {
   Improve: "You are the synthesis agent. Produce a balanced final summary using the draft and reviews. Cite Wikipedia article URLs, note uncertainty, and state that the sources and factual review are Wikipedia-only, not independent verification. Never invent sources. When a supplied image candidate is relevant, integrate it in the answer using Markdown image syntax and its exact local image reference, with a nearby caption crediting the author, license and linked image source. Include the license URL when supplied. Never invent image references, credits or licenses; omit images when no suitable candidate is supplied.",
 };
 
-export function formatAgentResponse(role: Role, wikipedia: boolean, canResearch: boolean, searched: boolean, extracted: boolean, content: string, imageCandidates: { url: string; source: string; author: string; license: string; licenseUrl?: string }[]): string {
+export function formatAgentResponse(role: Role, wikipedia: boolean, canResearch: boolean, searched: boolean, extracted: boolean, content: string, imageCandidates: { url: string; source: string; author: string; license: string; licenseUrl?: string }[], simple = false): string {
   if (role === "Improve" && wikipedia) {
+    if (simple) return `Sources are limited to English Wikipedia; no separate factual review was performed and claims have not been independently verified.\n\n${content}`;
     return `Sources and review are limited to English Wikipedia; claims have not been independently verified against other sources.\n\n${content}`;
   }
   if (role === "Accuracy" && wikipedia) {
@@ -62,11 +63,12 @@ type AgentInput = {
   progressStep?: 0 | 2;
   promptRound?: number;
   promptStep?: AgentPrompt["step"];
+  simple?: boolean;
 };
 
 export function createActivities(harness: AgentHarness, temporal: Client) {
   const wikipediaTools = createWikipediaTools();
-  async function runAgent({ role, request, draft, quality, accuracy, feedback, simulateFailure, toolRound, sourceUrls = [], research = false, researchBackend, progressRound, progressStep, promptRound, promptStep }: AgentInput): Promise<{ content: string; attempt: number }> {
+  async function runAgent({ role, request, draft, quality, accuracy, feedback, simulateFailure, toolRound, sourceUrls = [], research = false, researchBackend, progressRound, progressStep, promptRound, promptStep, simple = false }: AgentInput): Promise<{ content: string; attempt: number }> {
     const imageCandidates: { url: string; source: string; author: string; license: string; licenseUrl?: string }[] = [];
     const info = Context.current().info;
     const attempt = info.attempt;
@@ -113,7 +115,9 @@ export function createActivities(harness: AgentHarness, temporal: Client) {
         ...(canFetch ? ["builtin:web_fetch"] : []),
         ...(canResearch ? wikipedia ? ["custom:wikipedia_search", "custom:wikipedia_read"] : ["mcp:web-you-search", "mcp:web-you-extract"] : []),
     ];
-    const systemInstructions = (wikipedia ? wikipediaInstructions[role] : research ? researchInstructions[role] : role === "Accuracy" && canFetch
+    const systemInstructions = (simple && wikipedia && role === "Improve"
+      ? "You are the synthesis agent. Produce a balanced final summary using the draft and quality review. Cite Wikipedia article URLs, note uncertainty, and state that no separate factual review or independent verification was performed. Never invent sources. When a supplied image candidate is relevant, use its exact local Markdown image reference and credit its author, license, linked source and license URL when supplied. Never invent image references or attribution."
+      : wikipedia ? wikipediaInstructions[role] : research ? researchInstructions[role] : role === "Accuracy" && canFetch
       ? "You are the factual reviewer. Use the supplied sources to check the draft, flag unsupported claims, and cite URLs. Do not claim to verify anything you could not check."
       : instructions[role]) +
       (toolName ? ` Before answering, call ${toolName} exactly once with a short query.` : "") +
@@ -199,7 +203,7 @@ export function createActivities(harness: AgentHarness, temporal: Client) {
       }
       if (!response) throw new Error(`${role} agent returned no response`);
       return {
-        content: formatAgentResponse(role, wikipedia, canResearch, searched, extracted, response, imageCandidates),
+        content: formatAgentResponse(role, wikipedia, canResearch, searched, extracted, response, imageCandidates, simple),
         attempt,
       };
     }

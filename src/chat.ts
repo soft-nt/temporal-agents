@@ -1,9 +1,16 @@
 import { createFlowMap } from "./flow-map.js";
 import { renderOutput, setContent, setText } from "./browser-dom.js";
-import type { FlowState, HumanDecision } from "./temporal/types.js";
+import type { FlowState, HumanDecision, WorkflowType } from "./temporal/types.js";
 
 const form = document.querySelector<HTMLFormElement>("#workflow-form")!;
 const input = document.querySelector<HTMLTextAreaElement>("#message")!;
+const workflowTypes = Array.from(document.querySelectorAll<HTMLInputElement>('input[name="workflow-type"]'));
+const runWorkflowType = document.querySelector<HTMLElement>("#run-workflow-type")!;
+const getWorkflowType = (): WorkflowType => workflowTypes.find((option) => option.checked)?.value === "research" ? "research" : "simple";
+function setWorkflowType(type: WorkflowType) {
+  workflowTypes.forEach((option) => { option.checked = option.value === type; });
+  runWorkflowType.textContent = type === "simple" ? "Simple · Automatic" : "Research with review";
+}
 const useExample = document.querySelector<HTMLButtonElement>("#use-example")!;
 document.querySelector<HTMLElement>("#example-prompt")!.textContent = input.defaultValue;
 const exampleChips = Array.from(document.querySelectorAll<HTMLButtonElement>(".example-chip"));
@@ -62,7 +69,7 @@ const idleStatus = status.textContent!;
 const storageKey = "copilot-agent-flow-run-v4";
 type Step = FlowState["steps"][number];
 type Tool = NonNullable<Step["tools"]>[number];
-type SavedRun = { id: string; prompt: string; simulateFailure: boolean };
+type SavedRun = { id: string; prompt: string; simulateFailure: boolean; type?: WorkflowType };
 let workflowId: string | undefined;
 let latest: FlowState | undefined;
 let submittedRound: number | undefined;
@@ -78,7 +85,7 @@ const pages: Record<"active" | "history", Page> = {
 };
 const summaries = new Map<string, LiveSummary>();
 const feedbackDrafts = new Map<string, string>();
-let composeDraft = { text: input.value, simulateFailure: simulateFailure.checked };
+let composeDraft = { text: input.value, simulateFailure: simulateFailure.checked, type: "simple" as WorkflowType };
 let liveSource: EventSource | undefined;
 let watchedIds = "";
 let fallbackGeneration = 0;
@@ -117,12 +124,15 @@ function fitInput() {
 function setMode(mode: "compose" | "run") {
   form.dataset.mode = mode;
   input.readOnly = mode === "run";
+  workflowTypes.forEach((option) => { option.disabled = mode === "run"; });
+  runWorkflowType.hidden = mode !== "run";
   fitInput();
 }
 
 function setBusy(busy: boolean) {
   editQuestion.hidden = busy;
   send.disabled = useExample.disabled = input.disabled = simulateFailure.disabled = busy;
+  workflowTypes.forEach((option) => { option.disabled = busy || form.dataset.mode === "run"; });
   exampleChips.forEach((chip) => { chip.disabled = busy; });
 }
 
@@ -253,7 +263,7 @@ function describeProgress({ round, steps }: FlowState) {
   const running = steps.map((step) => step.status === "running");
   if (running[0]) return round > 1 ? "Research is revising the draft with your notes." : "Research is working on the draft.";
   if (running[1] && running[2]) return "Quality and Sources are reviewing the draft at the same time.";
-  if (running[1]) return "Sources is done. Quality is still reviewing.";
+  if (running[1]) return steps[2]?.status === "skipped" ? "Quality is reviewing the draft." : "Sources is done. Quality is still reviewing.";
   if (running[2]) return "Quality is done. Sources is still reviewing.";
   if (running[4]) return "Writing the final answer.";
   return "Agents are running...";
@@ -273,7 +283,19 @@ function selectStep(index: number, reveal = false) {
 }
 
 function updateFlow(state: FlowState) {
-  const labels = { pending: "Not started", running: "Working", waiting: "Your turn", completed: "Done", failed: "Failed" };
+  const simple = state.type === "simple";
+  const map = document.querySelector<HTMLElement>("#map")!;
+  map.dataset.type = simple ? "simple" : "research";
+  stops[2].closest("li")!.hidden = simple;
+  stops[3].closest("li")!.hidden = simple;
+  document.querySelector<HTMLElement>("#loop-label")!.hidden = simple;
+  document.querySelector<HTMLElement>("#quality-step .chapter-intro")!.textContent = simple
+    ? "Reviews the draft for clarity, completeness and balance."
+    : "Reads the draft for clarity, completeness and balance, and lists what to improve. It works at the same time as Sources.";
+  document.querySelector<HTMLElement>("#final-step .chapter-intro")!.textContent = simple
+    ? "The final agent combines the draft and quality review into an answer you can download as a PDF."
+    : "After you approve, the last agent combines the draft and both reviews into one answer you can download as a PDF.";
+  const labels = { pending: "Not started", running: "Working", waiting: "Your turn", completed: "Done", failed: "Failed", skipped: "Skipped" };
   roundLabel.textContent = `Round ${state.round}`;
   const rounds = state.rounds ?? [];
   roundHistory.hidden = rounds.length < 2;
@@ -292,7 +314,7 @@ function updateFlow(state: FlowState) {
     roundHistoryList.dataset.signature = JSON.stringify(rounds);
   }
   const humanWaiting = state.steps[3]?.status === "waiting";
-  const allComplete = state.steps.every((step) => step.status === "completed");
+  const allComplete = state.steps.every((step) => step.status === "completed" || step.status === "skipped");
   const failedStep = state.steps.findIndex((step) => step.status === "failed");
   flowHeading.textContent = allComplete ? "Research complete" :
     failedStep >= 0 ? "Research needs attention" :
@@ -370,7 +392,9 @@ function resetFlow() {
   submittedRound = undefined;
   followed = undefined;
   feedback.value = "";
-  updateFlow({ round: 1, steps: Array.from({ length: 5 }, () => ({ status: "pending" })) });
+  const simple = getWorkflowType() === "simple";
+  updateFlow({ type: simple ? "simple" : "research", round: 1, steps: Array.from({ length: 5 }, (_, i) =>
+    ({ status: simple && (i === 2 || i === 3) ? "skipped" : "pending" })) });
 }
 
 async function responseData<T>(response: Response): Promise<T> {
@@ -386,13 +410,14 @@ async function monitor(id: string, generation: number, reveal: boolean) {
     if (generation !== selection) return;
     if (progress.status === 404) {
       if (form.dataset.mode === "compose") {
-        composeDraft = { text: input.value, simulateFailure: simulateFailure.checked };
+        composeDraft = { text: input.value, simulateFailure: simulateFailure.checked, type: getWorkflowType() };
       } else {
         if (composeDraft.text === input.defaultValue && !composeDraft.simulateFailure && input.value !== "Research question unavailable") {
-          composeDraft = { text: input.value, simulateFailure: simulateFailure.checked };
+          composeDraft = { text: input.value, simulateFailure: simulateFailure.checked, type: getWorkflowType() };
         }
         input.value = composeDraft.text;
         simulateFailure.checked = composeDraft.simulateFailure;
+        setWorkflowType(composeDraft.type);
       }
       selection++;
       workflowId = undefined;
@@ -409,16 +434,17 @@ async function monitor(id: string, generation: number, reveal: boolean) {
       void loadPage("history", true);
       return;
     }
-    const data = await responseData<{ status: string; flow?: FlowState; temporalUrl?: string; prompt?: string; simulateFailure?: boolean }>(progress);
+    const data = await responseData<{ status: string; flow?: FlowState; temporalUrl?: string; prompt?: string; simulateFailure?: boolean; type?: WorkflowType }>(progress);
     if (generation !== selection) return;
     if (first) {
       first = false;
       if (form.dataset.mode === "run") {
+        setWorkflowType(data.type ?? data.flow?.type ?? "research");
         if (data.prompt) input.value = data.prompt;
         if (typeof data.simulateFailure === "boolean") simulateFailure.checked = data.simulateFailure;
       }
       updateCharacterCount();
-      saveRun({ id, prompt: data.prompt ?? input.value, simulateFailure: data.simulateFailure ?? simulateFailure.checked });
+      saveRun({ id, prompt: data.prompt ?? input.value, simulateFailure: data.simulateFailure ?? simulateFailure.checked, type: getWorkflowType() });
     }
     if (data.temporalUrl) {
       temporalLink.href = data.temporalUrl;
@@ -462,7 +488,7 @@ async function track(id: string, generation: number, reveal = false) {
 }
 
 function rememberDrafts() {
-  if (form.dataset.mode === "compose") composeDraft = { text: input.value, simulateFailure: simulateFailure.checked };
+  if (form.dataset.mode === "compose") composeDraft = { text: input.value, simulateFailure: simulateFailure.checked, type: getWorkflowType() };
   if (workflowId) feedbackDrafts.set(workflowId, feedback.value);
 }
 
@@ -490,6 +516,7 @@ function openRun(run: HistoryEntry | SavedRun, reveal = false) {
   rememberDrafts();
   const generation = ++selection;
   workflowId = run.id;
+  setWorkflowType(run.type === "simple" ? "simple" : "research");
   resetFlow();
   feedback.value = feedbackDrafts.get(run.id) ?? "";
   downloadPdf.hidden = true;
@@ -498,7 +525,7 @@ function openRun(run: HistoryEntry | SavedRun, reveal = false) {
   updateCharacterCount();
   setBusy(false);
   setMode("run");
-  saveRun({ id: run.id, prompt: input.value, simulateFailure: simulateFailure.checked });
+  saveRun({ id: run.id, prompt: input.value, simulateFailure: simulateFailure.checked, type: getWorkflowType() });
   setStatus("Reconnecting to workflow...");
   document.querySelectorAll<HTMLButtonElement>(".history-list button").forEach((button) => {
     button.setAttribute("aria-current", String(button.dataset.id === run.id));
@@ -520,7 +547,7 @@ function renderPage(section: "active" | "history") {
     const item = document.createElement("li");
     const button = document.createElement("button");
     button.type = "button";
-    button.disabled = !!run.type && run.type !== "research";
+    button.disabled = !!run.type && run.type !== "research" && run.type !== "simple";
     button.dataset.id = run.id;
     button.setAttribute("aria-current", String(run.id === workflowId));
     const title = document.createElement("span");
@@ -544,7 +571,7 @@ function renderPage(section: "active" | "history") {
     badge.textContent = label;
     const date = run.startedAt && !Number.isNaN(Date.parse(run.startedAt))
       ? new Date(run.startedAt).toLocaleDateString() : "";
-    meta.append(badge, document.createTextNode(`${run.type === "research" || !run.type ? "Research" : "Workflow"}${date ? ` · ${date}` : ""}`));
+    meta.append(badge, document.createTextNode(`${run.type === "simple" ? "Simple" : run.type === "research" || !run.type ? "Research" : "Workflow"}${date ? ` · ${date}` : ""}`));
     button.append(title, meta);
     button.addEventListener("click", () => openRun(run, true));
     item.append(button);
@@ -756,7 +783,8 @@ form.addEventListener("submit", async (event) => {
   const prompt = input.value.trim();
   if (!prompt) return;
   const failureSetting = simulateFailure.checked;
-  composeDraft = { text: input.value, simulateFailure: failureSetting };
+  const selectedType = getWorkflowType();
+  composeDraft = { text: input.value, simulateFailure: failureSetting, type: selectedType };
   const generation = ++selection;
   setBusy(true);
   setMode("run");
@@ -770,16 +798,16 @@ form.addEventListener("submit", async (event) => {
     const response = await fetch("/api/agents", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: prompt, simulateFailure: failureSetting, research: true }),
+      body: JSON.stringify({ message: prompt, simulateFailure: failureSetting, research: true, type: selectedType }),
     });
     const started = await responseData<{ workflowId: string }>(response);
     if (composeDraft.text.trim() === prompt && composeDraft.simulateFailure === failureSetting) {
-      composeDraft = { text: input.defaultValue, simulateFailure: false };
+      composeDraft = { text: input.defaultValue, simulateFailure: false, type: selectedType };
     }
     void loadPage("active", true);
     if (generation !== selection) return;
     workflowId = started.workflowId;
-    saveRun({ id: workflowId, prompt, simulateFailure: failureSetting });
+    saveRun({ id: workflowId, prompt, simulateFailure: failureSetting, type: selectedType });
     setBusy(false);
     await track(workflowId, generation);
   } catch (error) {
@@ -838,8 +866,15 @@ document.querySelectorAll<HTMLButtonElement>("[data-open-step]").forEach((link) 
 });
 
 editQuestion.addEventListener("click", () => {
-  composeDraft = { text: input.value, simulateFailure: simulateFailure.checked };
+  composeDraft = { text: input.value, simulateFailure: simulateFailure.checked, type: getWorkflowType() };
+  selection++;
+  workflowId = undefined;
+  saveRun();
+  downloadPdf.hidden = true;
   setMode("compose");
+  resetFlow();
+  document.querySelectorAll<HTMLButtonElement>(".history-list button").forEach((button) => button.setAttribute("aria-current", "false"));
+  setStatus(idleStatus);
   input.focus();
 });
 
@@ -870,6 +905,7 @@ reset.addEventListener("click", () => {
   setMode("compose");
   updateCharacterCount();
   simulateFailure.checked = composeDraft.simulateFailure;
+  setWorkflowType(composeDraft.type);
   resetFlow();
   setBusy(false);
   document.querySelectorAll<HTMLButtonElement>(".history-list button").forEach((button) => button.setAttribute("aria-current", "false"));
@@ -879,6 +915,10 @@ reset.addEventListener("click", () => {
 });
 
 input.addEventListener("input", updateCharacterCount);
+workflowTypes.forEach((option) => option.addEventListener("change", () => {
+  setWorkflowType(getWorkflowType());
+  resetFlow();
+}));
 window.addEventListener("resize", fitInput);
 void document.fonts.ready.then(fitInput);
 
@@ -891,6 +931,8 @@ input.addEventListener("keydown", (event) => {
 
 const saved = readRun();
 updateCharacterCount();
+setWorkflowType(getWorkflowType());
+resetFlow();
 if (saved) {
   openRun(saved);
 }

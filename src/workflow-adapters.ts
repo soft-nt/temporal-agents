@@ -17,6 +17,11 @@ const adapters: WorkflowAdapter[] = [{
     if (!Array.isArray(steps) || !steps[3]) return "unknown";
     return steps[3].status === "waiting" ? "review" : "working";
   },
+}, {
+  type: "simple",
+  temporalType: "simpleAgentFlowWorkflow",
+  accepts: validWorkflowId,
+  attention: () => "working",
 }];
 
 export function workflowAdapter(temporalType: string, id: string): WorkflowAdapter | undefined {

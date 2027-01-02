@@ -58,6 +58,7 @@ export async function agentFlowWorkflow(request: string, simulateFailure = false
       else prompts.push(input);
     });
   }
+
   if (researchProgressEnabled) {
     setHandler(defineSignal<[ResearchProgress]>("researchProgress"), (input) => {
       if (!input || input.round !== state.round || (input.step !== 0 && input.step !== 2) ||
@@ -153,4 +154,61 @@ export async function agentFlowWorkflow(request: string, simulateFailure = false
     state.round++;
     state.steps = Array.from({ length: 5 }, () => ({ status: "pending" }));
   }
+}
+
+export async function simpleAgentFlowWorkflow(request: string, simulateFailure = false) {
+  const state: FlowState = {
+    type: "simple",
+    round: 1,
+    rounds: [{ round: 1, type: "request", text: request }],
+    steps: [{ status: "pending" }, { status: "pending" }, { status: "skipped" },
+      { status: "skipped" }, { status: "pending" }],
+  };
+  setHandler(defineQuery<FlowState>("flowState"), () => state);
+  setHandler(defineSignal<[AgentPrompt]>("agentPrompt"), (input) => {
+    if (!input || input.round !== 1 || ![0, 1, 4].includes(input.step) ||
+        state.steps[input.step]?.status !== "running" || !Number.isSafeInteger(input.attempt) ||
+        input.attempt < 1 || typeof input.instructions !== "string" || typeof input.input !== "string" ||
+        !Array.isArray(input.tools) || input.tools.some((tool) => typeof tool !== "string")) return;
+    const prompts = state.prompts ??= [];
+    const index = prompts.findIndex((prompt) => prompt.step === input.step && prompt.attempt === input.attempt);
+    if (index >= 0) prompts[index] = input;
+    else prompts.push(input);
+  });
+  setHandler(defineSignal<[ResearchProgress]>("researchProgress"), (input) => {
+    if (!input || input.round !== 1 || input.step !== 0 || state.steps[0].status !== "running" ||
+        (input.name !== "wikipedia_search" && input.name !== "wikipedia_read") ||
+        !["running", "completed", "failed"].includes(input.status) ||
+        typeof input.id !== "string" || !input.id || input.id.length > 800 ||
+        (input.detail !== undefined && (typeof input.detail !== "string" || input.detail.length > 500))) return;
+    const tools = state.steps[0].tools ??= [];
+    const existing = tools.find((tool) => tool.id === input.id);
+    if (existing) {
+      if (input.status !== "running" || existing.status === "running") existing.status = input.status;
+      if (input.detail) existing.detail = input.detail;
+    } else if (tools.length < 60) {
+      tools.push({ id: input.id, name: input.name, status: input.status, ...(input.detail ? { detail: input.detail } : {}) });
+    }
+  });
+  async function step(index: 0 | 1 | 4, run: () => Promise<{ content: string; attempt: number }>) {
+    state.steps[index].status = "running";
+    try {
+      const result = await run();
+      state.steps[index] = { ...state.steps[index], status: "completed", output: result.content, attempt: result.attempt };
+      return result.content;
+    } catch (error) {
+      state.steps[index].status = "failed";
+      if (index === 0) state.steps[index].output = "Research failed. Search may be unavailable or rate-limited; check the worker logs.";
+      throw error;
+    }
+  }
+  const context = { research: true, researchBackend: "wikipedia" as const, simple: true, promptRound: 1 };
+  const draft = await step(0, () => activities.draftAgent({
+    role: "Draft", request, ...context, promptStep: 0, progressRound: 1, progressStep: 0,
+  }));
+  const quality = await step(1, () => (simulateFailure ? retryingReview : activities).qualityAgent({
+    role: "Quality", request, draft, ...context, promptStep: 1, ...(simulateFailure ? { simulateFailure: true } : {}),
+  }));
+  await step(4, () => activities.finalAgent({ role: "Improve", request, draft, quality, ...context, promptStep: 4 }));
+  return state;
 }

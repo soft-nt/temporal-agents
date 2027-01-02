@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import { Worker } from "@temporalio/worker";
 import { createActivities } from "../src/temporal/activities.js";
-import { toolTaskQueue } from "../src/temporal/config.js";
+import { taskQueue, toolTaskQueue } from "../src/temporal/config.js";
 import type { AgentHarness, HarnessRequest } from "../src/temporal/harness.js";
 import type { FlowState } from "../src/temporal/types.js";
 import type { agentFlowWorkflow } from "../src/temporal/workflows.js";
@@ -49,7 +49,12 @@ test("isolated Temporal runs preserve research, retries, human decisions and leg
       fake_quality_checklist: async () => ({ checklist: ["test"] }),
     },
   });
+  const webWorker = await Worker.create({
+    connection: env.nativeConnection, taskQueue, workflowsPath,
+    activities: createActivities(harness, env.client),
+  });
   const toolRun = toolWorker.run();
+  const webRun = webWorker.run();
   async function waitForReview(handle: any, round: number): Promise<FlowState> {
     const deadline = Date.now() + 30000;
     while (Date.now() < deadline) {
@@ -217,6 +222,45 @@ test("isolated Temporal runs preserve research, retries, human decisions and leg
         await second.result();
         await waitForSummary((summary) => summary.status === "COMPLETED");
         abortEvents.abort();
+
+        const simpleStart = await fetch(`${base}/api/agents`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: base },
+          body: JSON.stringify({ message: "simple topic", type: "simple", simulateFailure: true }),
+        });
+        assert.equal(simpleStart.status, 202);
+        const { workflowId: simpleId } = await simpleStart.json() as { workflowId: string };
+        const simpleHandle = env.client.workflow.getHandle(simpleId);
+        const simple = await simpleHandle.result() as FlowState;
+        assert.equal(simple.type, "simple");
+        assert.deepEqual(simple.steps.map((step) => step.status), ["completed", "completed", "skipped", "skipped", "completed"]);
+        assert.equal(simple.steps[1].attempt, 2);
+        assert.match(simple.steps[4].output!, /no separate factual review/);
+        assert.ok(simple.steps[0].tools?.some((tool) => tool.name === "wikipedia_search"));
+        assert.deepEqual(simple.prompts?.map((prompt) => prompt.step).sort(), [0, 1, 4]);
+        const simpleCalls = calls.filter((call) => call.prompt.includes("simple topic"));
+        assert.equal(simpleCalls.length, 3);
+        assert.ok(simpleCalls[2].instructions.includes("no separate factual review"));
+        assert.ok(!simpleCalls.some((call) => call.prompt.includes("Factual review:")));
+        await Worker.runReplayHistory({ workflowsPath }, await simpleHandle.fetchHistory(), simpleId);
+        const simpleDetail = await (await fetch(`${base}/api/agents/${simpleId}?metadata=1`)).json() as { type: string; flow: FlowState };
+        assert.equal(simpleDetail.type, "simple");
+        assert.equal(simpleDetail.flow.steps[4].status, "completed");
+        assert.equal((await fetch(`${base}/api/agents/${simpleId}/pdf`)).status, 200);
+        assert.equal((await fetch(`${base}/api/agents/${simpleId}/decision`, {
+          method: "POST", headers: { "Content-Type": "application/json", Origin: base },
+          body: JSON.stringify({ action: "approve", round: 1 }),
+        })).status, 409);
+        const simpleHistory = await (await fetch(`${base}/api/agents?section=history&q=simple`)).json() as { entries: { id: string; type: string }[] };
+        assert.ok(simpleHistory.entries.some((entry) => entry.id === simpleId && entry.type === "simple"));
+        assert.equal((await fetch(`${base}/api/agents`, {
+          method: "POST", headers: { "Content-Type": "application/json", Origin: base },
+          body: JSON.stringify({ message: "topic", type: "unknown" }),
+        })).status, 400);
+        const simpleFailure = await env.client.workflow.start("simpleAgentFlowWorkflow", {
+          taskQueue: queue, workflowId: `copilot-v4-${randomUUID()}`, args: ["fail-search", false],
+        });
+        await assert.rejects(simpleFailure.result(), /Workflow execution failed/);
       } finally {
         server.kill("SIGTERM");
         await once(server, "exit");
@@ -224,7 +268,9 @@ test("isolated Temporal runs preserve research, retries, human decisions and leg
     });
   } finally {
     toolWorker.shutdown();
+    webWorker.shutdown();
     await toolRun;
+    await webRun;
     await env.teardown();
   }
 });

@@ -74,7 +74,27 @@
     <main>
       <form id="workflow-form" class="ask wrap" data-mode="compose">
         <h1>What do you want to understand?</h1>
-        <p class="lead">Copilot agents search Wikipedia, draft a cited answer and review it. You decide when it’s ready.</p>
+        <p class="lead">Copilot agents search Wikipedia, draft a cited answer and review it.</p>
+        <fieldset class="workflow-picker">
+          <legend>Choose your workflow</legend>
+          <div class="workflow-options">
+            <label class="workflow-option">
+              <input type="radio" name="workflow-type" value="simple" checked>
+              <span class="workflow-option-content">
+                <span class="workflow-option-title">Simple <span class="workflow-option-tag">Automatic</span></span>
+                <span class="workflow-option-description">Research and quality review, then a final answer. No separate fact-check or approval.</span>
+              </span>
+            </label>
+            <label class="workflow-option">
+              <input type="radio" name="workflow-type" value="research">
+              <span class="workflow-option-content">
+                <span class="workflow-option-title">Research with review <span class="workflow-option-tag">Your decision</span></span>
+                <span class="workflow-option-description">Adds a Wikipedia-based source review and pauses for your approval or revision.</span>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+        <p id="run-workflow-type" class="run-workflow-type" hidden></p>
         <label class="sr-only" for="message">Research question</label>
         <textarea id="message" rows="2" maxlength="12000" placeholder="Ask a clear, focused research question" required>Summarize the Apollo 11 mission, including the key events of the flight and its scientific and historical impact. Cite reliable sources.</textarea>
         <button id="edit-question" class="text-button" type="button" hidden>Edit and run again</button>

@@ -1,4 +1,5 @@
-export type StepStatus = "pending" | "running" | "waiting" | "completed" | "failed";
+export type WorkflowType = "simple" | "research";
+export type StepStatus = "pending" | "running" | "waiting" | "completed" | "failed" | "skipped";
 export type FakeToolName = "fake_outline_lookup" | "fake_quality_checklist";
 export type ResearchToolName = "web-you-search" | "web-you-extract" | "wikipedia_search" | "wikipedia_read";
 export type ResearchProgress = {
@@ -25,6 +26,7 @@ export type AgentPrompt = {
   tools: string[];
 };
 export type FlowState = {
+  type?: WorkflowType;
   round: number;
   prompts?: AgentPrompt[];
   rounds?: {

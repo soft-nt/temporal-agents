@@ -75,12 +75,18 @@ export function createFlowMap(map: HTMLElement, discs: HTMLElement[], loopLabel:
       const rect = disc.getBoundingClientRect();
       return { x: rect.left + rect.width / 2 - box.left, y: rect.top + rect.height / 2 - box.top, r: rect.width / 2 };
     });
-    const vertical = getComputedStyle(map).getPropertyValue("--flow-axis").trim() === "y";
+    const vertical = window.getComputedStyle(map).getPropertyValue("--flow-axis").trim() === "y";
     const label = loopLabel.getBoundingClientRect();
+    const simple = map.dataset.type === "simple";
     const paths = vertical ? verticalPaths(stops) :
       horizontalPaths(stops, {
         left: label.left - box.left, right: label.right - box.left, y: label.top + label.height / 2 - box.top,
       }, -box.left - 10);
+    if (simple) {
+      const [research, quality, , , final] = stops;
+      paths["to-quality"] = `M${research.x} ${research.y}L${quality.x} ${quality.y}`;
+      paths["to-final"] = `M${quality.x} ${quality.y}L${final.x} ${final.y}`;
+    }
     for (const [name, edge] of edges) edge.paths.forEach((path) => path.setAttribute("d", paths[name]));
     const { x, y, r } = stops[0];
     arrow.setAttribute("d", vertical
@@ -95,6 +101,7 @@ export function createFlowMap(map: HTMLElement, discs: HTMLElement[], loopLabel:
 
   return {
     update({ round, steps }: FlowState) {
+      const simple = map.dataset.type === "simple";
       const into = (index: number): EdgeState =>
         steps[index].status === "running" ? "flowing" : steps[index].status === "pending" ? "idle" : "done";
       const outOf = (index: number): EdgeState => steps[index].status === "completed" ? "done" : "idle";
@@ -107,7 +114,11 @@ export function createFlowMap(map: HTMLElement, discs: HTMLElement[], loopLabel:
         "to-final": into(4),
         loop: round > 1 ? into(0) : steps[3].status === "waiting" ? "offered" : "idle",
       };
-      for (const [name, edge] of edges) edge.group.dataset.state = states[name];
+      for (const [name, edge] of edges) {
+        edge.group.dataset.state = states[name];
+        edge.group.style.display = simple && !["ask", "to-quality", "to-final"].includes(name) ? "none" : "";
+      }
+      draw();
     },
   };
 }

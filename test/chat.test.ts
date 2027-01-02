@@ -51,8 +51,9 @@ test("switching runs ignores stale progress and decision responses", async () =>
     steps: [{ status: "completed" }, { status: "completed" }, { status: "completed" }, { status: "waiting" }, { status: "pending" }],
   };
   const completed: FlowState = {
+    type: "simple",
     round: 1,
-    steps: Array.from({ length: 5 }, (_, index) => ({ status: "completed", ...(index === 4 ? { output: "answer" } : {}) })),
+    steps: Array.from({ length: 5 }, (_, index) => ({ status: index === 2 || index === 3 ? "skipped" : "completed", ...(index === 4 ? { output: "answer" } : {}) })),
   };
   let resolveProgress!: (response: Response) => void;
   let resolveDecision!: (response: Response) => void;
@@ -64,6 +65,7 @@ test("switching runs ignores stale progress and decision responses", async () =>
     const url = String(input);
     if (url === "/api/agents" && init?.method === "POST") {
       assert.equal(JSON.parse(String(init.body)).message, "Question C");
+      assert.equal(JSON.parse(String(init.body)).type, "research");
       return json({ workflowId: idC });
     }
     if (url.startsWith("/api/agents?section=active")) {
@@ -76,7 +78,7 @@ test("switching runs ignores stale progress and decision responses", async () =>
         if (url.includes("q=old")) return new Promise<Response>((resolve) => { resolveSearch = resolve; });
         return json({ entries: [], nextPageToken: "older", metadataUnavailable: 1 });
       }
-      return json({ entries: [{ id: idB, prompt: "Question B", status: "COMPLETED" }] });
+      return json({ entries: [{ id: idB, type: "simple", prompt: "Question B", status: "COMPLETED" }] });
     }
     if (url.includes("/decision")) return new Promise<Response>((resolve) => { resolveDecision = resolve; });
     if (url.includes(idA)) {
@@ -84,7 +86,7 @@ test("switching runs ignores stale progress and decision responses", async () =>
       if (aRequests === 1) return new Promise<Response>((resolve) => { resolveProgress = resolve; });
       return json({ status: "RUNNING", prompt: "Question A", flow: waiting });
     }
-    if (url.includes(idB)) return json({ status: "COMPLETED", prompt: "Question B", flow: completed });
+    if (url.includes(idB)) return json({ status: "COMPLETED", type: "simple", prompt: "Question B", flow: completed });
     if (url.includes(idC)) return json({ status: "RUNNING", prompt: "Question C", flow: waiting });
     throw new Error(`Unexpected fetch ${url}`);
   }) as typeof fetch;
@@ -97,6 +99,18 @@ test("switching runs ignores stale progress and decision responses", async () =>
   };
 
   await import("../src/chat.js");
+  const simpleChoice = document.querySelector<HTMLInputElement>('input[name="workflow-type"][value="simple"]')!;
+  const researchChoice = document.querySelector<HTMLInputElement>('input[name="workflow-type"][value="research"]')!;
+  assert.equal(simpleChoice.checked, true);
+  assert.equal(document.querySelector<HTMLElement>("#map")!.dataset.type, "simple");
+  assert.equal(document.querySelector<HTMLElement>(".stop-sources")!.hidden, true);
+  assert.equal(document.querySelector<HTMLElement>(".stop-you")!.hidden, true);
+  researchChoice.click();
+  assert.equal(document.querySelector<HTMLElement>("#map")!.dataset.type, "research");
+  assert.equal(document.querySelector<HTMLElement>(".stop-sources")!.hidden, false);
+  assert.equal(document.querySelector<HTMLElement>(".stop-you")!.hidden, false);
+  simpleChoice.click();
+  assert.equal(document.querySelector<HTMLElement>("#map")!.dataset.type, "simple");
   const collapse = document.querySelector<HTMLButtonElement>("#sidebar-collapse")!;
   const expand = document.querySelector<HTMLButtonElement>("#sidebar-expand")!;
   collapse.click();
@@ -115,17 +129,26 @@ test("switching runs ignores stale progress and decision responses", async () =>
   const b = document.querySelector<HTMLButtonElement>("#history-list button")!;
   a.click();
   await until(() => aRequests === 1);
-  b.click();
-  await until(() => document.querySelector("#status")!.textContent!.includes("final answer"));
-  assert.ok(finalScrolls > 0, "explicitly selecting a completed run reveals the answer");
+  document.querySelector<HTMLButtonElement>("#edit-question")!.click();
+  simpleChoice.click();
+  assert.equal(document.querySelector<HTMLElement>(".stop-sources")!.hidden, true);
+  researchChoice.click();
+  assert.equal(document.querySelector<HTMLElement>(".stop-sources")!.hidden, false);
   resolveProgress(json({ status: "RUNNING", prompt: "Question A", flow: waiting }));
   await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(document.querySelector<HTMLElement>("#map")!.dataset.type, "research");
+  b.click();
+  await until(() => document.querySelector("#status")!.textContent!.includes("final answer"));
+  assert.equal(document.querySelector<HTMLElement>("#map")!.dataset.type, "simple");
+  assert.equal(document.querySelector("#run-workflow-type")!.textContent, "Simple · Automatic");
+  assert.ok(finalScrolls > 0, "explicitly selecting a completed run reveals the answer");
   assert.equal(question.value, "Question B");
   assert.equal(document.querySelector<HTMLAnchorElement>("#download-pdf")!.getAttribute("href"), `/api/agents/${idB}/pdf`);
   assert.equal(document.querySelector<HTMLElement>("#human-controls")!.hidden, true);
 
   a.click();
   await until(() => !document.querySelector<HTMLElement>("#human-controls")!.hidden);
+  assert.equal(document.querySelector<HTMLElement>("#map")!.dataset.type, "research");
   assert.ok(reviewScrolls > 0, "explicitly selecting a waiting run reveals its review controls");
   const feedback = document.querySelector<HTMLTextAreaElement>("#feedback")!;
   feedback.value = "Keep this feedback";
@@ -160,6 +183,7 @@ test("switching runs ignores stale progress and decision responses", async () =>
   assert.equal(document.querySelector("#sidebar-open")!.getAttribute("aria-expanded"), "false");
   assert.equal(document.querySelector<HTMLElement>(".workspace-content")!.inert, false);
   question.value = "Question C";
+  researchChoice.click();
   document.querySelector<HTMLFormElement>("#workflow-form")!.dispatchEvent(new window.Event("submit", { cancelable: true }));
   await until(() => question.value === "Question C" && !document.querySelector<HTMLElement>("#human-controls")!.hidden);
   assert.equal(JSON.parse(storage.getItem("copilot-agent-flow-run-v4")!).id, idC);

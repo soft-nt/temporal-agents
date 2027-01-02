@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { watch } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { Client, Connection, WorkflowNotFoundError } from "@temporalio/client";
-import type { agentFlowWorkflow } from "./temporal/workflows.js";
+import type { agentFlowWorkflow, simpleAgentFlowWorkflow } from "./temporal/workflows.js";
 import type { FlowState, HumanDecision } from "./temporal/types.js";
 import { taskQueue, temporalAddress } from "./temporal/config.js";
 import { createSummaryPdf } from "./pdf.js";
@@ -74,7 +74,7 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: "100kb" }));
 
 app.post("/api/agents", async (req, res) => {
-  const { message, simulateFailure = false, sourceUrls = [], research } = req.body ?? {};
+  const { message, simulateFailure = false, sourceUrls = [], research, type = "research" } = req.body ?? {};
   if (typeof message !== "string" || !message.trim() || message.length > 12000 || typeof simulateFailure !== "boolean") {
     res.status(400).json({ error: "Please enter a message of at most 12,000 characters." });
     return;
@@ -95,10 +95,21 @@ app.post("/api/agents", async (req, res) => {
     res.status(400).json({ error: "Invalid research setting." });
     return;
   }
+  if (type !== "research" && type !== "simple") {
+    res.status(400).json({ error: "Invalid workflow type." });
+    return;
+  }
+  if (type === "simple" && (sourceUrls.length || research === false)) {
+    res.status(400).json({ error: "Simple workflows use Wikipedia research and do not accept source URLs." });
+    return;
+  }
   try {
     const workflowId = `copilot-v4-${randomUUID()}`;
-    await withTemporal((temporal) =>
-      temporal.workflow.start<typeof agentFlowWorkflow>("agentFlowWorkflow", {
+    await withTemporal((temporal) => type === "simple"
+      ? temporal.workflow.start<typeof simpleAgentFlowWorkflow>("simpleAgentFlowWorkflow", {
+        taskQueue, workflowId, args: [message.trim(), simulateFailure],
+      })
+      : temporal.workflow.start<typeof agentFlowWorkflow>("agentFlowWorkflow", {
         taskQueue,
         workflowId,
         args: [message.trim(), simulateFailure, sourceUrls, research ?? sourceUrls.length === 0],
@@ -167,7 +178,7 @@ app.get("/api/agents/:id", async (req, res) => {
     return;
   }
   try {
-    const { status, flow, temporalUrl, metadata } = await withTemporal(async (temporal) => {
+    const { status, flow, temporalUrl, metadata, type } = await withTemporal(async (temporal) => {
       const connection = temporal.connection;
       const handle = workflowHandle(temporal, req.params.id);
       const description = await handle.describe();
@@ -190,9 +201,10 @@ app.get("/api/agents/:id", async (req, res) => {
         flow = await handle.result();
       }
       const metadata = req.query.metadata === "1" ? await readRunMetadata(temporal, req.params.id, description.runId) : {};
-      return { status: description.status.name, flow, temporalUrl: temporalTimelineUrl(req.params.id, description.runId), metadata };
+      return { status: description.status.name, flow, temporalUrl: temporalTimelineUrl(req.params.id, description.runId), metadata,
+        type: description.type === "simpleAgentFlowWorkflow" ? "simple" : "research" };
     });
-    res.set("Cache-Control", "no-store").json({ status, flow, temporalUrl, ...metadata });
+    res.set("Cache-Control", "no-store").json({ status, flow, temporalUrl, type, ...metadata });
   } catch (error) {
     if (error instanceof WorkflowNotFoundError) {
       res.status(404).json({ error: "Workflow not found. The Temporal development server may have restarted." });
@@ -261,6 +273,7 @@ app.post("/api/agents/:id/decision", async (req, res) => {
     const decision: HumanDecision = { round, action, ...(action === "revise" ? { feedback: feedback.trim() } : {}) };
     const accepted = await withTemporal(async (temporal) => {
       const handle = workflowHandle(temporal, req.params.id);
+      if ((await handle.describe()).type === "simpleAgentFlowWorkflow") return false;
       return temporal.connection.withDeadline(Date.now() + 10000, () =>
         handle.executeUpdate<boolean, [HumanDecision]>("humanDecision", { args: [decision] }),
       );

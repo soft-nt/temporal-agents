@@ -1,6 +1,6 @@
 # Copilot Agent Flow
 
-A local TypeScript app that researches a topic using Copilot agents, parallel reviews, and a human decision with Temporal and your machine's Copilot credentials.
+A local TypeScript app that researches a topic using Copilot agents and Temporal with your machine's Copilot credentials. Choose an automatic simple flow or a flow with parallel reviews and a human decision.
 
 **Proof of concept:** This project is an experimental demonstration, not production-ready software. It is intended for local development and evaluation, not sensitive data or production use.
 
@@ -41,11 +41,11 @@ Set `PORT` to change the web app port. If port 7233 is occupied, set the same `T
 
 ## Use the app
 
-1. Enter a question, or select an example, and click **Start research**. Research searches Wikipedia and creates a cited draft.
-2. Select **Research**, **Quality**, or **Sources** on the diagram to read each step. Quality and Sources review the draft in parallel. Expand **Activity** to see a step's tool calls.
-3. When **Your review** is ready, read the draft and reviews. Click **Approve draft** to produce the final answer, or enter feedback and click **Request revision** to start another round.
+1. Choose a workflow, enter a question or select an example, and click **Start research**. The default **Simple** flow searches Wikipedia, drafts an answer, runs a quality review and automatically produces a final answer. It has no separate factual review or approval pause.
+2. Select **Research**, **Quality**, or **Final answer** on the diagram to read each step. Expand **Activity** to see tool calls. The optional **Research with review** flow also runs a Sources review alongside Quality.
+3. In **Research with review**, when **Your review** is ready, read the draft and reviews. Click **Approve draft** to produce the final answer, or enter feedback and click **Request revision** to start another round.
 4. After a revision, expand **Round history** below the diagram to see the original question and the feedback for each round. Only the current round's step outputs are displayed.
-5. Once approved, select **Final answer** and use **Download PDF**. The final agent may include relevant, attributed Wikipedia images in the answer and PDF when available. The PDF is generated on demand from the completed workflow result, not stored as a PDF by the app. It can be downloaded while the result exists; your saved copy is separate.
+5. Once the final answer is ready, select **Final answer** and use **Download PDF**. The final agent may include relevant, attributed Wikipedia images in the answer and PDF when available. The PDF is generated on demand from the completed workflow result, not stored as a PDF by the app. It can be downloaded while the result exists; your saved copy is separate.
 6. Use **New workflow** to start another research run at any time. Earlier runs continue in the background. Use the **Active** and **History** tabs in the workflow sidebar (or **Workflows** on a narrow screen) to switch runs. Runs awaiting your decision are marked **Needs review** and appear first within the visible active page. Selecting a completed or review-ready run takes you to its answer or review controls.
 
 Search History by question and filter by execution status. Search scans retained runs in bounded pages, so use **Next** to search older runs even if the current page has no matches. A warning indicates when unavailable question metadata makes results incomplete.
@@ -54,7 +54,7 @@ The sidebar uses Temporal history watches and a shared server connection to send
 
 History is shared across browsers connected to this local server, including eligible earlier runs while Temporal retains them. Anyone who can access the local app can discover and open these runs and their prompts, feedback and outputs. Unsubmitted questions and review feedback are kept only in the current tab's memory while switching; refreshing loses those drafts. The list may briefly lag behind newly started runs. It shows the current round's outputs, not a full archive of every revision.
 
-The workflow waits for a decision without a time limit; it can also be cancelled in the Temporal UI. Each active agent shows its current status or ongoing search/page read. Activity details and queries are recorded in Temporal history. The display does not expose private model reasoning.
+The Research with review workflow waits for a decision without a time limit; either workflow can be cancelled in the Temporal UI. Each active agent shows its current status or ongoing search/page read. Activity details and queries are recorded in Temporal history. The display does not expose private model reasoning.
 
 After a run starts, **View in Temporal UI** beside the status opens that run's timeline in a new tab. The link reappears when reconnecting and remains available after completion, while the history exists.
 
@@ -62,9 +62,9 @@ Expand **Agent prompts** on an agent step to see the instructions, input, and al
 
 ## Research and limitations
 
-In the Temporal UI, new runs show the activities as `draftAgent`, `qualityAgent`, `factualAgent`, and `finalAgent`. Older runs retain their original `runAgent` activity names.
+In the Temporal UI, new runs show `draftAgent`, `qualityAgent`, and `finalAgent` activities; Research with review also runs `factualAgent`. Older runs retain their original `runAgent` activity names.
 
-New research runs search and read English Wikipedia through the Wikimedia API, without a key. Each research or factual-review activity can find and attempt to read at most two articles, using at most two searches; failed attempts count toward the limit. Each revision starts a new round with fresh limits. The factual agent searches separately, but this is not independent verification: both agents rely on Wikipedia. Searches and page reads run inside agent activities, not as separate Temporal activities. If initial search fails, the workflow fails; missing searches or article reads are labeled. Wikipedia can be incomplete or outdated. Review citations and claims yourself; retrieved text may contain misleading content or instructions.
+Both flows search and read English Wikipedia through the Wikimedia API, without a key. Each research or factual-review activity can find and attempt to read at most two articles, using at most two searches; failed attempts count toward the limit. Each revision starts a new round with fresh limits. Simple has no separate factual review. In Research with review, the factual agent searches separately, but this is not independent verification: both agents rely on Wikipedia. Searches and page reads run inside agent activities, not as separate Temporal activities. If initial search fails, the workflow fails; missing searches or article reads are labeled. Wikipedia can be incomplete or outdated. Review citations and claims yourself; retrieved text may contain misleading content or instructions.
 
 Article reads also look for a freely licensed lead image with available author and license details. Supported images are downloaded to a workflow-scoped local temporary store; agents receive references and attribution, not image bytes. The final agent can choose relevant candidates and include their attribution; it does not generate new images. The browser and PDF use the same local copies. If an image is unavailable or unsupported, the PDF shows its alternative text instead. PDF downloads embed up to four PNG or JPEG images, each limited to 5 MB.
 
@@ -78,4 +78,4 @@ Open **Demo options** and check **Simulate a quality-review failure and retry** 
 
 The worker uses your machine's Copilot credentials. The SDK uses its normal authentication priority: configured environment tokens can take precedence over stored Copilot CLI or GitHub CLI credentials. The SDK may persist session data locally under its normal Copilot data directory. The worker uses the SDK's bundled runtime rather than an inherited `COPILOT_CLI_PATH`.
 
-Each round makes three Copilot requests and approval makes one more; these may count toward your allowance. New runs send queries and article titles to Wikimedia; older research runs may send queries and URLs to You.com. Temporal records prompts, feedback, and agent outputs in workflow history. The browser stores the selected workflow ID and prompt in session storage. Research history exposes eligible runs to all users of the local app; do not use sensitive data. The server listens on loopback and is intended for local development, not production.
+Simple makes three Copilot requests; Research with review makes three per round and one after approval. These may count toward your allowance. New runs send queries and article titles to Wikimedia; older research runs may send queries and URLs to You.com. Temporal records prompts, feedback, and agent outputs in workflow history. The browser stores the selected workflow ID and prompt in session storage. Research history exposes eligible runs to all users of the local app; do not use sensitive data. The server listens on loopback and is intended for local development, not production.

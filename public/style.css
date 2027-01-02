@@ -124,6 +124,23 @@ summary { cursor: pointer; }
 .ask { padding-block: 32px 44px; }
 .ask h1 { font-size: clamp(2.375rem, 5.2vw, 4rem); letter-spacing: -0.04em; line-height: 1.02; }
 .lead { max-width: 1000px; margin-top: 14px; color: var(--muted); font-size: 1.125rem; text-wrap: pretty; }
+.workflow-picker { max-width: 1000px; margin: 26px 0 0; padding: 0; border: 0; min-width: 0; }
+.workflow-picker legend { padding: 0; margin-bottom: 10px; color: var(--ink); font-size: 0.875rem; font-weight: 750; }
+.workflow-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.workflow-option { display: flex; align-items: flex-start; gap: 12px; min-height: 110px; padding: 16px; border: 1px solid var(--rule); border-radius: 10px; cursor: pointer; transition: border-color 150ms, background 150ms; }
+.workflow-option:hover { border-color: var(--research); }
+.workflow-option:has(input:checked) { border-color: var(--research); background: #f0f5ff; box-shadow: inset 0 0 0 1px var(--research); }
+.workflow-option:has(input:focus-visible) { outline: 3px solid var(--research); outline-offset: 3px; }
+.workflow-option input { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--research); }
+.workflow-option-content { display: grid; gap: 5px; }
+.workflow-option-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 750; line-height: 1.35; }
+.workflow-option-tag { border-radius: 4px; padding: 2px 6px; background: #e4eaf5; color: #344c80; font-size: 0.6875rem; font-weight: 750; }
+.workflow-option-description { color: var(--muted); font-size: 0.875rem; line-height: 1.4; }
+.run-workflow-type { margin-bottom: 8px; color: var(--muted); font-size: 0.8125rem; font-weight: 750; }
+@media (max-width: 600px) {
+  .workflow-options { grid-template-columns: minmax(0, 1fr); }
+  .workflow-option { min-height: 0; }
+}
 .ask textarea {
   display: block;
   width: 100%;
@@ -159,7 +176,7 @@ summary { cursor: pointer; }
 /* Once a run starts, the question becomes the headline and the form steps aside. */
 .ask[data-mode="run"] { padding-block: 16px 34px; }
 .ask[data-mode="run"] h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.ask[data-mode="run"] :is(.lead, .ask-actions, .fine-print) { display: none; }
+.ask[data-mode="run"] :is(.lead, .ask-actions, .fine-print, .workflow-picker) { display: none; }
 .ask[data-mode="run"] textarea {
   max-height: 34vh;
   margin-top: 0;
@@ -207,6 +224,12 @@ summary { cursor: pointer; }
 .stops .stop-sources { --accent: var(--sources); grid-area: 2 / 2; }
 .stops .stop-you { --accent: var(--you); --disc: 96px; }
 .stops .stop-final { --accent: var(--ink); }
+.map[data-type="simple"] { padding-top: 20px; }
+.map[data-type="simple"] .loop-label,
+.map[data-type="simple"] .stop-sources,
+.map[data-type="simple"] .stop-you { display: none; }
+.map[data-type="simple"] .stops { grid-template-columns: repeat(3, 1fr); }
+.map[data-type="simple"] .stops li { grid-area: auto; }
 .stop { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 10px; text-align: center; }
 .stop:focus-visible { outline: none; }
 .stop:focus-visible .disc { outline: 3px solid var(--research); outline-offset: 5px; }
@@ -432,6 +455,8 @@ cite { font-family: var(--serif); font-style: italic; color: var(--ink); }
   .map { --flow-axis: y; --disc: 54px; padding-top: 0; }
   .loop-label { position: static; padding: 14px 0 26px; white-space: normal; transform: none; }
   .stops { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .map[data-type="simple"] .stops { grid-template-columns: minmax(0, 1fr); }
+  .map[data-type="simple"] .stops li { --lane: 69px; }
   .stops li, .stops .stop-quality, .stops .stop-sources { --lane: 69px; grid-area: auto; }
   .stops .stop-quality { --lane: 39px; }
   .stops .stop-sources { --lane: 101px; }

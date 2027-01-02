@@ -26,7 +26,7 @@
           <div>
             <p class="eyebrow"><span></span> A FIELD GUIDE TO RESEARCH ROOM</p>
             <h1>A little more clarity,<br><em>together.</em></h1>
-            <p class="help-lead">One question becomes a researched draft, two reviews, and a final answer. The agents do the legwork. You make the call.</p>
+            <p class="help-lead">Choose an automatic answer or a research flow with your approval. Both start with a Wikipedia-backed draft.</p>
             <a class="help-cta" href="#journey">Follow the journey <span aria-hidden="true">↓</span></a>
           </div>
           <div class="hero-art" aria-hidden="true">
@@ -51,7 +51,7 @@
       <section id="journey" class="help-section wrap">
         <div class="section-heading">
           <div><p class="eyebrow">01 / THE JOURNEY</p><h2>From curious to<br><em>considered.</em></h2></div>
-          <p>Think of it as a small research room: each role has a job, and the work comes back to you before it is finished.</p>
+          <p>Choose <strong>Simple</strong> for Research → Quality → Final answer, with no separate Sources review or approval pause. The journey below shows the optional <strong>Research with review</strong> flow.</p>
         </div>
         <div class="journey">
           <div class="journey-step question-step"><span class="journey-num">01</span><div class="journey-symbol">?</div><h3>Ask a question</h3><p>Give the team a clear, focused topic to explore.</p></div>
@@ -76,10 +76,10 @@
           <div class="agent-grid">
             <article class="agent-card agent-research"><div class="card-top"><span class="agent-disc">Q</span><span>THE EXPLORER / 01</span></div><h3>Research</h3><p>Finds and reads relevant English Wikipedia articles, then turns the material into a cited draft.</p><div class="card-foot">SEARCH <span>→</span> READ <span>→</span> DRAFT</div></article>
             <article class="agent-card agent-quality"><div class="card-top"><span class="agent-disc">¶</span><span>THE EDITOR / 02</span></div><h3>Quality</h3><p>Reviews the draft for clarity, completeness and balance, and suggests improvements.</p><div class="card-foot">CLARITY <span>·</span> COVERAGE <span>·</span> BALANCE</div></article>
-            <article class="agent-card agent-sources"><div class="card-top"><span class="agent-disc">[1]</span><span>THE SECOND LOOK / 03</span></div><h3>Sources</h3><p>Looks up key claims and citations again using Wikipedia. Helpful, but not independent verification.</p><div class="card-foot">CLAIMS <span>·</span> CITATIONS <span>·</span> GAPS</div></article>
-            <article class="agent-card agent-final"><div class="card-top"><span class="agent-disc">A</span><span>THE SYNTHESIZER / 04</span></div><h3>Final answer</h3><p>After you approve, brings the draft and reviews together into a final, downloadable answer.</p><div class="card-foot">DRAFT <span>+</span> REVIEWS <span>→</span> ANSWER</div></article>
+            <article class="agent-card agent-sources"><div class="card-top"><span class="agent-disc">[1]</span><span>THE SECOND LOOK / 03</span></div><h3>Sources</h3><p>Only in Research with review: looks up claims again using Wikipedia. This is not independent verification.</p><div class="card-foot">CLAIMS <span>·</span> CITATIONS <span>·</span> GAPS</div></article>
+            <article class="agent-card agent-final"><div class="card-top"><span class="agent-disc">A</span><span>THE SYNTHESIZER / 04</span></div><h3>Final answer</h3><p>Combines the draft and available reviews into a downloadable answer. Simple finishes automatically.</p><div class="card-foot">DRAFT <span>+</span> REVIEWS <span>→</span> ANSWER</div></article>
           </div>
-          <div class="human-banner"><span class="human-disc">You</span><div><p class="eyebrow">THE MOST IMPORTANT ROLE</p><h3>The human in the loop.</h3><p>The workflow waits for your decision. Read the draft and both reviews, then approve or explain what needs to change.</p></div><span class="human-arrow" aria-hidden="true">↗</span></div>
+          <div class="human-banner"><span class="human-disc">You</span><div><p class="eyebrow">THE MOST IMPORTANT ROLE</p><h3>The human in the loop.</h3><p>Research with review waits for your decision. Read the draft and both reviews, then approve or explain what needs to change. Simple does not pause.</p></div><span class="human-arrow" aria-hidden="true">↗</span></div>
         </div>
       </section>
 
@@ -112,7 +112,7 @@
             </div>
           </div>
           <div class="architecture-details">
-            <article><span>01 / COORDINATION</span><h3>Workflow, not a group chat</h3><p>The workflow schedules the draft, starts both reviews in parallel, and waits for your approval or revision. Activities run the actual agent sessions and report their progress back.</p></article>
+            <article><span>01 / COORDINATION</span><h3>Workflow, not a group chat</h3><p>Simple runs the draft, quality review and final answer in sequence. Research with review runs both reviews in parallel and waits for approval or revision. Activities run agent sessions and report progress.</p></article>
             <article><span>02 / STATE &amp; HISTORY</span><h3>Runs you can revisit</h3><p>The workflow sidebar lists runs shared across browsers using this local app. Temporal history events drive near-live status updates; its local development server keeps outcomes in memory.</p></article>
             <article><span>03 / TWO LOCAL PROCESSES</span><h3>App + worker</h3><p>The web app and the Temporal development server with its workers run separately. The Temporal UI (default port 8233) lets you inspect a run’s timeline.</p></article>
           </div>
@@ -126,12 +126,12 @@
           <p>The diagram is more than a progress bar. It’s your window into what the team is doing.</p>
         </div>
         <div class="controls-grid">
-          <article><span class="control-icon">↗</span><h3>Explore a step</h3><p>Select Research, Quality, Sources, Your review or Final answer on the diagram to see its status and output.</p></article>
+          <article><span class="control-icon">↗</span><h3>Explore a step</h3><p>Select a step on the diagram to see its status and output. Sources and Your review appear only in Research with review.</p></article>
           <article><span class="control-icon">≋</span><h3>Look inside</h3><p>Expand <strong>Activity</strong> for tool calls and <strong>Agent prompts</strong> for recorded instructions, inputs and allowed tools on new runs.</p></article>
           <article><span class="control-icon">↺</span><h3>Return to your research</h3><p>Use the sidebar's <strong>Active</strong> and <strong>History</strong> tabs to switch runs while they continue in the background. Search history by question or filter by status; select Next to scan older runs, even if a page has no matches. A warning means some questions could not be searched. Collapse the sidebar for more space, then select <strong>Show workflows</strong> to reopen it. Needs-review runs come first on the visible active page.</p></article>
-          <article><span class="control-icon">↓</span><h3>Take it with you</h3><p>Once approved, select <strong>Download PDF</strong>. It is generated on demand from the final answer; images in local temporary storage may be included.</p></article>
+          <article><span class="control-icon">↓</span><h3>Take it with you</h3><p>When the final answer is ready, select <strong>Download PDF</strong>. It is generated on demand; images in local temporary storage may be included.</p></article>
         </div>
-        <div class="temporal-note"><span class="temporal-mark">T</span><p><strong>What’s Temporal?</strong> It orchestrates the steps, tracks progress, and waits for your decision. After starting a run, use <strong>View in Temporal UI</strong> to explore its timeline.</p></div>
+        <div class="temporal-note"><span class="temporal-mark">T</span><p><strong>What’s Temporal?</strong> It orchestrates the steps and tracks progress. Research with review waits for your decision. Use <strong>View in Temporal UI</strong> to explore a run’s timeline.</p></div>
       </section>
 
       <section id="good-to-know" class="know-section">
@@ -141,10 +141,10 @@
             <p>A few things to keep in mind when working with agents and sources.</p>
           </div>
           <div class="know-grid">
-            <article><span>01</span><h3>Check the sources</h3><p>Both research and the source review use Wikipedia. It can be incomplete or outdated, and the second look is not independent verification. Check important claims and citations yourself.</p></article>
+            <article><span>01</span><h3>Check the sources</h3><p>Both flows use Wikipedia, which can be incomplete or outdated. Simple has no separate factual review; the other flow's Wikipedia-based second look is not independent verification. Check important claims and citations yourself.</p></article>
             <article><span>02</span><h3>Keep it appropriate</h3><p>Don’t submit sensitive information. Queries and article titles go to Wikimedia; prompts, feedback and outputs are recorded in Temporal. Anyone using this local app can discover and open its runs.</p></article>
             <article><span>03</span><h3>Know what persists</h3><p>The local Temporal dev server keeps history in memory. Restarting it deletes runs and PDF availability; missing runs return you to a new workflow. Unsubmitted drafts last only in this tab until refresh. Temporary images may disappear separately.</p></article>
-            <article><span>04</span><h3>Mind your usage</h3><p>Agents use your local Copilot credentials. Each round makes three Copilot requests; approval makes one more. These requests may count toward your allowance.</p></article>
+            <article><span>04</span><h3>Mind your usage</h3><p>Agents use your local Copilot credentials. Simple makes three Copilot requests. Research with review makes three per round and one after approval. Requests may count toward your allowance.</p></article>
           </div>
           <div class="help-end"><div><p class="eyebrow">READY WHEN YOU ARE</p><h2>What will you<br><em>understand next?</em></h2></div><a class="help-cta" href="/">Go to Research Room <span aria-hidden="true">↗</span></a></div>
         </div>
