@@ -933,6 +933,11 @@ const saved = readRun();
 updateCharacterCount();
 setWorkflowType(getWorkflowType());
 resetFlow();
-if (saved) {
+const linked = new URLSearchParams(window.location.search).get("run");
+if (linked && /^[\w-]{1,200}$/.test(linked)) {
+  // Drop the parameter so a later refresh keeps whichever run is selected then.
+  window.history.replaceState(null, "", window.location.pathname);
+  openRun(saved?.id === linked ? saved : { id: linked, prompt: "Research question unavailable", simulateFailure: false }, true);
+} else if (saved) {
   openRun(saved);
 }

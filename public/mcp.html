@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Use it with MCP — Research Room</title>
+    <link rel="preload" href="/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/fonts/literata-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/help.css">
+  </head>
+  <body class="help-page">
+    <header class="masthead wrap">
+      <a class="brand" href="/">
+        <svg viewBox="0 0 44 24" aria-hidden="true"><path class="brand-top" d="M4 12C14 12 12 4 22 4S30 12 40 12"/><path class="brand-bottom" d="M4 12C14 12 12 20 22 20S30 12 40 12"/><circle cx="5" cy="12" r="4"/><circle class="brand-you" cx="39" cy="12" r="4"/></svg>
+        Research Room
+      </a>
+      <nav class="masthead-actions" aria-label="Main navigation">
+        <a class="text-button" href="/help.html">How it works</a>
+        <a class="text-button" href="/">Back to research</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="help-hero">
+        <div class="wrap mcp-hero">
+          <p class="eyebrow"><span></span> MODEL CONTEXT PROTOCOL</p>
+          <h1>Research from<br><em>your assistant.</em></h1>
+          <p class="help-lead">Connect Copilot CLI, Claude Code or another MCP client on this machine to start runs, follow them and ask about past ones, without leaving your terminal or editor.</p>
+          <a class="help-cta" href="#connect">Connect a client <span aria-hidden="true">↓</span></a>
+        </div>
+      </section>
+
+      <nav class="help-nav wrap" aria-label="On this page">
+        <span>THE GUIDE</span>
+        <a href="#connect">Connect</a>
+        <a href="#skill">The skill</a>
+        <a href="#ask">What to ask</a>
+        <a href="#tools">Tools</a>
+        <a href="#good-to-know">Good to know</a>
+      </nav>
+
+      <section id="connect" class="help-section wrap">
+        <div class="section-heading">
+          <div><p class="eyebrow">01 / CONNECT</p><h2>Three steps<br><em>to the room.</em></h2></div>
+          <p>The MCP server is part of this web app. It uses Streamable HTTP at <code>http://127.0.0.1:3000/mcp</code> and accepts connections from this machine only.</p>
+        </div>
+        <ol class="mcp-steps">
+          <li>
+            <h3>Start the app</h3>
+            <p>Build once, then keep these two commands running in separate terminals. After updating the code, build and restart them.</p>
+            <pre><code>npm run build
+npm run temporal:dev
+npm run dev</code></pre>
+          </li>
+          <li>
+            <h3>Add the server</h3>
+            <p><strong>In this project’s folder</strong>, Copilot CLI, Claude Code and VS Code already have it configured. Start a new session and approve the server if asked.</p>
+            <p><strong>From another folder, or in Codex</strong>, run the command for your client. It changes your user configuration.</p>
+            <h4>Copilot CLI</h4>
+            <pre><code>copilot mcp add --transport http research-room http://127.0.0.1:3000/mcp</code></pre>
+            <h4>Claude Code</h4>
+            <pre><code>claude mcp add --scope user --transport http research-room http://127.0.0.1:3000/mcp</code></pre>
+            <h4>Codex</h4>
+            <pre><code>codex mcp add research-room --url http://127.0.0.1:3000/mcp</code></pre>
+            <p>For any other client, add a Streamable HTTP server with that address. Or ask your assistant to “connect the research-room MCP server”: the project’s skill covers that too.</p>
+          </li>
+          <li>
+            <h3>Try it</h3>
+            <p>Ask your assistant to “list the research workflows”. If it names Simple and Research with review, you’re connected.</p>
+          </li>
+        </ol>
+        <p class="architecture-caption">Default port shown. If you run the app on another port, use that port here and in the project’s <code>.mcp.json</code> and <code>.vscode/mcp.json</code>.</p>
+      </section>
+
+      <section id="skill" class="agents-section">
+        <div class="wrap help-section mcp-skill">
+          <div class="section-heading">
+            <div><p class="eyebrow">02 / THE SKILL</p><h2>One way of<br><em>working together.</em></h2></div>
+            <p>The <code>research-room</code> skill tells your assistant how to work here: check past runs, suggest a workflow and wait for your go-ahead, follow the run, and bring you the draft and reviews to decide on. It can also help connect the server.</p>
+          </div>
+          <p>Open a new session in this project’s folder, then say what you need, such as <strong>“use Research Room to compare two battery types”</strong>, or call the skill by name:</p>
+          <h4>Copilot CLI and Claude Code</h4>
+          <pre><code>/research-room compare two battery types</code></pre>
+          <h4>Codex</h4>
+          <pre><code>$research-room compare two battery types</code></pre>
+          <h4>Use it from any project</h4>
+          <p>Copy it to your personal skills. Run these from this project’s folder. The first line serves Copilot CLI and Codex, the second Claude Code.</p>
+          <pre><code>mkdir -p ~/.agents/skills &amp;&amp; cp -r .agents/skills/research-room ~/.agents/skills/
+mkdir -p ~/.claude/skills &amp;&amp; cp -r .agents/skills/research-room ~/.claude/skills/</code></pre>
+          <p>The skill only holds instructions: the app still has to be running. A personal copy does not update when the project’s skill changes.</p>
+        </div>
+      </section>
+
+      <section id="ask" class="help-section wrap">
+          <div class="section-heading">
+            <div><p class="eyebrow">03 / WHAT TO ASK</p><h2>Just say<br><em>what you need.</em></h2></div>
+            <p>You don’t need to know the tool names. Your assistant picks them from your request.</p>
+          </div>
+          <div class="controls-grid">
+            <article><span class="control-icon">?</span><h3>Choose and start</h3><p>“Which workflow should I use to compare two battery technologies?”</p><p>“Start a research run with review on that.”</p></article>
+            <article><span class="control-icon">≋</span><h3>Follow</h3><p>“What is my run doing now?”</p><p>“Tell me when it needs my review.”</p><p>“Give me the link to it.”</p></article>
+            <article><span class="control-icon">↺</span><h3>Look back</h3><p>“Have we researched anything about tides?”</p><p>“Show the final answer.”</p><p>“Why did the last run fail?”</p></article>
+            <article><span class="control-icon">✓</span><h3>Decide</h3><p>“Show me the draft and both reviews.”</p><p>“Ask for a revision that covers costs.”</p><p>You confirm before anything is submitted.</p></article>
+          </div>
+      </section>
+
+      <section id="tools" class="agents-section">
+        <div class="wrap help-section">
+          <div class="section-heading">
+            <div><p class="eyebrow">04 / THE TOOLS</p><h2>What your assistant<br><em>can do.</em></h2></div>
+            <p>Only <code>start_run</code> and <code>submit_decision</code> change anything.</p>
+          </div>
+          <dl class="mcp-tools">
+            <div><dt><code>list_workflows</code></dt><dd>Lists the workflows and when to use each.</dd></div>
+            <div><dt><code>start_run</code></dt><dd>Starts a run and returns its link. Uses your Copilot allowance.</dd></div>
+            <div><dt><code>list_runs</code></dt><dd>Searches active and past runs by question, status and start date.</dd></div>
+            <div><dt><code>get_run_status</code></dt><dd>Shows progress, searches and page reads, failures and feedback.</dd></div>
+            <div><dt><code>get_run_content</code></dt><dd>Reads the draft, the reviews or the final answer.</dd></div>
+            <div><dt><code>wait_for_run</code></dt><dd>Waits briefly for a review or an end state.</dd></div>
+            <div><dt><code>submit_decision</code></dt><dd>Approves a draft or requests a revision, after you confirm.</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section id="good-to-know" class="know-section">
+        <div class="wrap help-section">
+          <div class="section-heading">
+            <div><p class="eyebrow">05 / GOOD TO KNOW</p><h2>Before you<br><em>hand it over.</em></h2></div>
+            <p>What to expect, and what to do when something doesn’t connect.</p>
+          </div>
+          <div class="know-grid">
+            <article><span>01</span><h3>You make the call</h3><p>Your assistant asks you to confirm a decision. If it can’t show that prompt, nothing is sent and you decide in the web app. The prompt prevents accidents; it is not a security control.</p></article>
+            <article><span>02</span><h3>Being notified</h3><p>Each run has its own watch command. In Copilot CLI, a detached background watcher lets you keep working and can notify the assistant when review is needed or the run ends. Start a new watcher after approval or revision. Notifications depend on your client and session; you can always check the run using its link.</p></article>
+            <article><span>03</span><h3>Your data</h3><p>Questions and results your assistant reads are handled by it and its model provider. Anyone using this local app can see its runs. Restarting Temporal deletes them.</p></article>
+            <article><span>04</span><h3>Not connecting?</h3><p>Check that both processes are running the latest build. After restarting the web app, reconnect the server or start a new assistant session.</p></article>
+          </div>
+          <div class="help-end"><div><p class="eyebrow">WANT THE BIGGER PICTURE?</p><h2>See how the<br><em>room works.</em></h2></div><a class="help-cta" href="/help.html">How it works <span aria-hidden="true">↗</span></a></div>
+        </div>
+      </section>
+    </main>
+    <footer class="help-footer wrap"><span>Research Room</span><a href="/">Back to research ↑</a></footer>
+  </body>
+</html>

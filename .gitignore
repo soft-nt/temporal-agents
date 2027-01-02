@@ -1,6 +1,7 @@
 *.omni/
 .env.omni
-.claude/
+.claude/*
+!.claude/skills/
 *.omni/
 /repositories/
 /tools/omnigraph-cookbooks/

@@ -75,6 +75,12 @@
 .architecture-map-head i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--research); }
 .architecture-map-head i + i, .architecture-map-head span:last-child i:last-child { background: var(--sources); }
 .architecture-flow { display: grid; grid-template-columns: minmax(0, 1fr) 48px minmax(0, 1fr) 48px minmax(0, 1fr) 48px minmax(0, 1fr); align-items: stretch; margin-top: 26px; }
+.architecture-entry { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 26px; }
+.architecture-entry > div { border: 1px dashed #9aafd0; padding: 18px; }
+.architecture-entry h3 { margin-top: 12px; font-size: 1rem; }
+.architecture-entry p:not(.branch-label) { margin-top: 6px; color: var(--muted); font-size: 0.85rem; line-height: 1.55; }
+.architecture-entry small { display: block; margin-top: 12px; color: var(--research); font-size: 0.62rem; font-weight: 800; letter-spacing: 0.07em; }
+.temporal-note + .temporal-note { margin-top: 14px; }
 .architecture-node { display: flex; flex-direction: column; min-width: 0; border: 1px solid #c7d3e2; padding: 18px; background: #f7f9fd; }
 .architecture-temporal { background: #e7eefb; }
 .architecture-worker { border-color: var(--research); background: #f2f5ff; }
@@ -117,6 +123,18 @@
 .help-end { display: flex; align-items: end; justify-content: space-between; gap: 25px; margin-top: 90px; border-top: 1px solid #9aafd0; padding-top: 45px; }
 .help-end .help-cta { flex: none; }
 .help-footer { min-height: 80px; display: flex; align-items: center; justify-content: space-between; gap: 20px; font-weight: 800; }
+.mcp-hero { padding-block: 70px; }
+.mcp-steps { display: grid; gap: 30px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.mcp-steps li { min-width: 0; border-top: 2px solid var(--ink); padding-top: 18px; counter-increment: step; }
+.mcp-steps h3::before { content: counter(step) ". "; color: var(--research); }
+.mcp-steps h4, .mcp-skill h4 { margin-top: 16px; font-size: 0.9rem; }
+.mcp-steps p, .mcp-skill > p { margin-top: 9px; color: var(--muted); line-height: 1.65; }
+.mcp-steps pre, .mcp-skill pre { margin-top: 10px; overflow-x: auto; padding: 14px 18px; background: var(--ink); color: #fff; font-size: 0.85rem; line-height: 1.7; }
+.mcp-tools { margin: 0; }
+.mcp-tools div { display: grid; grid-template-columns: 200px 1fr; gap: 20px; border-top: 1px solid var(--rule); padding-block: 14px; }
+.mcp-tools dt { font-weight: 750; }
+.mcp-tools dd { margin: 0; color: var(--muted); line-height: 1.6; }
+.help-page code { overflow-wrap: anywhere; }
 @media (max-width: 1000px) {
   .agent-grid, .controls-grid, .know-grid { grid-template-columns: repeat(2, 1fr); }
   .journey { grid-template-columns: repeat(5, 1fr); gap: 15px; }
@@ -162,7 +180,7 @@
   .architecture-link, .architecture-link:nth-of-type(2) { grid-column: auto; flex-direction: row; gap: 8px; min-height: 42px; }
   .architecture-link span { transform: rotate(90deg); }
   .architecture-link small { margin-top: 0; }
-  .architecture-branches, .architecture-details { grid-template-columns: 1fr; }
+  .architecture-entry, .architecture-branches, .architecture-details { grid-template-columns: 1fr; }
   .architecture-details { gap: 22px; }
 }
 @media (max-width: 480px) {
@@ -171,4 +189,5 @@
   .controls-grid, .know-grid { gap: 25px; }
   .help-hero h1 { font-size: 3rem; }
   .external-grid { grid-template-columns: 1fr; gap: 4px; }
+  .mcp-tools div { grid-template-columns: 1fr; gap: 4px; }
 }

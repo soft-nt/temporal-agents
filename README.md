@@ -60,6 +60,59 @@ After a run starts, **View in Temporal UI** beside the status opens that run's t
 
 Expand **Agent prompts** on an agent step to see the instructions, input, and allowed tools recorded for each round and attempt. These records are available for new runs only and are not included in the PDF. They contain the submitted question, drafts, reviews, and feedback, so treat them as sensitive. Recording is best-effort; an unavailable record does not prevent an agent from running.
 
+## API, MCP server and agent tools
+
+Local assistants and scripts can start, follow and review runs through the running web app. There is no separate server process. The **MCP** link at the top of the app opens a short setup and usage guide.
+
+### MCP server
+
+Streamable HTTP at `http://127.0.0.1:3000/mcp`. `.mcp.json` (Copilot CLI, Claude Code) and `.vscode/mcp.json` (VS Code) register it for this repository; edit both if you change `PORT`. The `research-room` skill describes how assistants should start, follow, review and look up runs, and how to connect if the tools are missing. It lives in `.agents/skills/`, linked from `.claude/skills/` for Claude Code; on Windows, Git needs symlink support for the link.
+
+| Tool | Purpose |
+|---|---|
+| `list_workflows` | Workflows and when to use each, so your assistant can recommend one |
+| `start_run` | Start a run; returns the UI link and a watch command |
+| `list_runs` | Search active and past runs by question text, status and start date |
+| `get_run_status` | Step progress, searches and page reads, failure reason, feedback history and links |
+| `get_run_content` | Draft, quality review, sources review or answer |
+| `wait_for_run` | Wait up to 50 seconds for a review or an end state |
+| `submit_decision` | Approve or request a revision, after you confirm |
+
+`submit_decision` asks you to confirm through MCP elicitation. A client that cannot show the form submits nothing and points you to the web UI. The confirmation is a guard against an assistant deciding by itself, not a security boundary: the client controls the form, and any local process can call the HTTP API.
+
+Agent prompts are not exposed by the MCP server or `/api/research-room/v1`. History is lost when Temporal restarts, only the current round's outputs are kept, and search covers question text, not answers; a `nextCursor` means there may be more matches. Restarting the web server drops MCP sessions, so you may need to reconnect the client. Runs are unaffected.
+
+### Status notifications
+
+- `start_run` returns a `watchCommand` (also `npm run watch:run -- <run id>`). It prints one JSON line and exits when the run needs review, ends, disappears or the app stays unreachable. Run a separate watcher for each run. In Copilot CLI, the assistant must use an async **detached** shell so the prompt can finish; an attached background shell can keep it open. Start a new watcher after approval or revision. Notification delivery depends on the client and session; if detached watching is unavailable, the run still continues and can be checked using its link or `get_run_status`. `wait_for_run` blocks the request and is for explicit waits.
+- `.github/hooks/research-room.json` adds active runs (ids and links, no question text) to new Copilot CLI sessions. It needs a build and does nothing if the app is not running.
+- For Claude Code, add this to your own `.claude/settings.json` (Git ignores everything in `.claude/` except `skills/`).
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "test ! -f dist/hooks/session-start.js || node dist/hooks/session-start.js --claude" }] }
+    ]
+  }
+}
+```
+
+### HTTP API
+
+| Request | Purpose |
+|---|---|
+| `GET /api/research-room/v1/workflows` | Workflow catalog |
+| `GET /api/research-room/v1/runs` | `search`, `status`, `startedAfter`, `startedBefore`, `limit` (1-50), `cursor` |
+| `POST /api/research-room/v1/runs` | `{"question": "...", "workflow": "simple" \| "research"}` |
+| `GET /api/research-room/v1/runs/:id` | Status, progress and links |
+| `GET /api/research-room/v1/runs/:id/content?part=` | `draft`, `quality`, `sources` or `answer` |
+| `POST /api/research-room/v1/runs/:id/decision` | `{"round": 1, "action": "approve" \| "revise", "feedback": "..."}` |
+
+Requests must use `127.0.0.1` as the host, and `POST` requests need `Origin: http://127.0.0.1:<PORT>`. There is no authentication.
+
+`http://127.0.0.1:3000/?run=<id>` opens a run in the web app.
+
 ## Research and limitations
 
 In the Temporal UI, new runs show `draftAgent`, `qualityAgent`, and `finalAgent` activities; Research with review also runs `factualAgent`. Older runs retain their original `runAgent` activity names.

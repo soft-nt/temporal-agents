@@ -41,6 +41,7 @@ export async function readRunMetadata(client: Client, id: string, runId?: string
 export async function listRuns(
   client: Client, pageSize: number, token?: Uint8Array, section?: "active" | "history",
   search = "", status?: HistoryStatus,
+  range: { startedAfter?: string; startedBefore?: string } = {},
 ) {
   const entries: HistoryEntry[] = [];
   let nextPageToken = token;
@@ -54,7 +55,9 @@ export async function listRuns(
         query: supportedWorkflowQuery() +
           (status ? ` AND ExecutionStatus = '${temporalStatus[status]}'` :
             section === "active" ? " AND ExecutionStatus = 'Running'" :
-              section === "history" ? " AND ExecutionStatus != 'Running'" : ""),
+              section === "history" ? " AND ExecutionStatus != 'Running'" : "") +
+          (range.startedAfter ? ` AND StartTime >= '${range.startedAfter}'` : "") +
+          (range.startedBefore ? ` AND StartTime <= '${range.startedBefore}'` : ""),
         pageSize: pageSize - entries.length,
         nextPageToken,
       }),

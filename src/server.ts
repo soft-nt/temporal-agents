@@ -1,13 +1,15 @@
 import express from "express";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
-import { randomUUID } from "node:crypto";
 import { watch } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { Client, Connection, WorkflowNotFoundError } from "@temporalio/client";
-import type { agentFlowWorkflow, simpleAgentFlowWorkflow } from "./temporal/workflows.js";
-import type { FlowState, HumanDecision } from "./temporal/types.js";
-import { taskQueue, temporalAddress } from "./temporal/config.js";
+import type { agentFlowWorkflow } from "./temporal/workflows.js";
+import type { HumanDecision } from "./temporal/types.js";
+import { temporalAddress } from "./temporal/config.js";
+import { createRunService, readFlow, startWorkflow, submitHumanDecision } from "./runs.js";
+import { createApiRouter } from "./api.js";
+import { createMcpEndpoint } from "./mcp/server.js";
 import { createSummaryPdf } from "./pdf.js";
 import { cleanupImageStores, readStoredImage, validWorkflowId } from "./image-store.js";
 import { historyStatuses, listRuns, readRunMetadata, type HistoryStatus } from "./history.js";
@@ -58,12 +60,24 @@ let temporalClientPromise: Promise<{ connection: Connection; client: Client }> |
 const liveMonitor = new LiveMonitor(() => withTemporal(async (client) => client));
 const liveConnections = new Set<express.Response>();
 
+const runService = createRunService({
+  getClient: () => withTemporal(async (client) => client),
+  appUrl: origin,
+  timelineUrl: temporalTimelineUrl,
+});
+const mcp = createMcpEndpoint(runService, {
+  watchCommand: (id) => `node "${resolve(root, "dist/mcp/watch.js")}" ${id} ${origin}`,
+});
+
 app.use((req, res, next) => {
   if (req.headers.host !== `127.0.0.1:${port}`) {
     res.sendStatus(403);
     return;
   }
-  if (req.method !== "GET" && req.headers.origin !== origin) {
+  // MCP clients are not browsers and may omit Origin; a browser always sends it cross-origin.
+  const mcpWithoutOrigin = req.headers.origin === undefined && /^\/mcp\/?$/i.test(req.path);
+  const foreignMcp = req.headers.origin !== undefined && req.headers.origin !== origin && /^\/mcp\/?$/i.test(req.path);
+  if (foreignMcp || (req.method !== "GET" && req.headers.origin !== origin && !mcpWithoutOrigin)) {
     res.sendStatus(403);
     return;
   }
@@ -72,6 +86,8 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: "100kb" }));
+app.all("/mcp", mcp.handler);
+app.use("/api/research-room/v1", createApiRouter(runService));
 
 app.post("/api/agents", async (req, res) => {
   const { message, simulateFailure = false, sourceUrls = [], research, type = "research" } = req.body ?? {};
@@ -104,17 +120,8 @@ app.post("/api/agents", async (req, res) => {
     return;
   }
   try {
-    const workflowId = `copilot-v4-${randomUUID()}`;
-    await withTemporal((temporal) => type === "simple"
-      ? temporal.workflow.start<typeof simpleAgentFlowWorkflow>("simpleAgentFlowWorkflow", {
-        taskQueue, workflowId, args: [message.trim(), simulateFailure],
-      })
-      : temporal.workflow.start<typeof agentFlowWorkflow>("agentFlowWorkflow", {
-        taskQueue,
-        workflowId,
-        args: [message.trim(), simulateFailure, sourceUrls, research ?? sourceUrls.length === 0],
-      }),
-    );
+    const workflowId = await withTemporal((temporal) =>
+      startWorkflow(temporal, type, message.trim(), simulateFailure, sourceUrls, research));
     res.status(202).json({ workflowId });
   } catch (error) {
     console.error("Temporal workflow failed:", error);
@@ -179,27 +186,7 @@ app.get("/api/agents/:id", async (req, res) => {
   }
   try {
     const { status, flow, temporalUrl, metadata, type } = await withTemporal(async (temporal) => {
-      const connection = temporal.connection;
-      const handle = workflowHandle(temporal, req.params.id);
-      const description = await handle.describe();
-      let flow: FlowState | undefined;
-      try {
-        flow = await connection.withDeadline(Date.now() + 3000, () => handle.query<FlowState>("flowState"));
-      } catch (error) {
-        console.error("Could not query workflow progress:", error);
-      }
-      if (flow?.steps[1]?.status === "running") {
-        const activity = description.raw.pendingActivities?.find((item) =>
-          (item.activityType?.name === "qualityAgent" || item.activityType?.name === "runAgent") &&
-          item.lastFailure && (item.attempt ?? 0) > 1);
-        if (activity?.lastFailure && (activity.attempt ?? 0) > 1) {
-          flow.steps[1].retrying = true;
-          flow.steps[1].attempt = activity.attempt ?? undefined;
-        }
-      }
-      if (description.status.name === "COMPLETED" && !flow) {
-        flow = await handle.result();
-      }
+      const { description, flow } = await readFlow(temporal, req.params.id);
       const metadata = req.query.metadata === "1" ? await readRunMetadata(temporal, req.params.id, description.runId) : {};
       return { status: description.status.name, flow, temporalUrl: temporalTimelineUrl(req.params.id, description.runId), metadata,
         type: description.type === "simpleAgentFlowWorkflow" ? "simple" : "research" };
@@ -271,13 +258,7 @@ app.post("/api/agents/:id/decision", async (req, res) => {
   }
   try {
     const decision: HumanDecision = { round, action, ...(action === "revise" ? { feedback: feedback.trim() } : {}) };
-    const accepted = await withTemporal(async (temporal) => {
-      const handle = workflowHandle(temporal, req.params.id);
-      if ((await handle.describe()).type === "simpleAgentFlowWorkflow") return false;
-      return temporal.connection.withDeadline(Date.now() + 10000, () =>
-        handle.executeUpdate<boolean, [HumanDecision]>("humanDecision", { args: [decision] }),
-      );
-    });
+    const accepted = await withTemporal((temporal) => submitHumanDecision(temporal, req.params.id, decision));
     if (!accepted) {
       res.status(409).json({ error: "This decision is no longer expected. Wait for the current review." });
       return;
@@ -355,6 +336,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(imageCleanupTimer);
     for (const connection of liveConnections) connection.end();
     liveMonitor.close();
+    mcp.close();
     closeDevReload();
     server.close();
     if (temporalClientPromise) {

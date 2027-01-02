@@ -24,6 +24,25 @@ const adapters: WorkflowAdapter[] = [{
   attention: () => "working",
 }];
 
+export function workflowCatalog() {
+  return [{
+    id: "simple",
+    title: "Simple",
+    whenToUse: "Quick, lower-cost answers that need no sign-off. Runs to completion on its own.",
+    steps: ["research", "quality", "answer"],
+    copilotRequests: "3",
+    pausesForReview: false,
+  }, {
+    id: "research",
+    title: "Research with review",
+    whenToUse: "Questions where accuracy matters or you want to steer the result: adds a Wikipedia-based sources " +
+      "review and waits for your approval or revision feedback.",
+    steps: ["research", "quality", "sources", "review", "answer"],
+    copilotRequests: "3 per round, plus 1 after approval",
+    pausesForReview: true,
+  }];
+}
+
 export function workflowAdapter(temporalType: string, id: string): WorkflowAdapter | undefined {
   return adapters.find((adapter) => adapter.temporalType === temporalType && adapter.accepts(id));
 }

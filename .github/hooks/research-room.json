@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "bash": "test ! -f dist/hooks/session-start.js || node dist/hooks/session-start.js",
+        "powershell": "if (Test-Path dist/hooks/session-start.js) { node dist/hooks/session-start.js }",
+        "cwd": ".",
+        "timeoutSec": 10
+      }
+    ]
+  }
+}
