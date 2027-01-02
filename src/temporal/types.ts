@@ -38,7 +38,6 @@ export type FlowState = {
   /** Registry id of the workflow definition. */
   workflow: string;
   round: number;
-  prompts?: AgentPrompt[];
   rounds?: {
     round: number;
     type: "request" | "revision";

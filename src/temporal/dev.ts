@@ -3,8 +3,7 @@ import { Worker } from "@temporalio/worker";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
 import { createActivities } from "./activities.js";
-import * as fakeTools from "./fake-tools.js";
-import { taskQueue, toolTaskQueue, temporalAddress, temporalPort } from "./config.js";
+import { taskQueue, temporalAddress, temporalPort } from "./config.js";
 import { createHarness } from "./harness-registry.js";
 
 const uiPort = Number(process.env.TEMPORAL_UI_PORT ?? 8233);
@@ -30,22 +29,9 @@ try {
     workflowsPath: fileURLToPath(new URL("./workflows.js", import.meta.url)),
     activities: createActivities(harness, environment.client),
   });
-  const toolWorker = await Worker.create({
-    connection: environment.nativeConnection,
-    taskQueue: toolTaskQueue,
-    activities: fakeTools,
-  });
   console.log(`Temporal development server and ${process.env.AGENT_HARNESS ?? "copilot"} worker ready at ${temporalAddress}`);
   console.log(`Temporal UI: http://127.0.0.1:${uiPort}`);
-  const runs = [worker.run(), toolWorker.run()];
-  try {
-    await Promise.all(runs);
-  } finally {
-    for (const active of [worker, toolWorker]) {
-      if (active.getState() === "RUNNING") active.shutdown();
-    }
-    await Promise.allSettled(runs);
-  }
+  await worker.run();
 } finally {
   try {
     await harness.stop();

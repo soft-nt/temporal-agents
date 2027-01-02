@@ -120,9 +120,9 @@
           <div class="architecture-details">
             <article><span>01 / COORDINATION</span><h3>Workflow, not a group chat</h3><p>Each workflow is a short definition: stages that run in order, with steps in a stage running in parallel and an optional pause for your review. One generic engine runs them all, so adding a workflow means adding a definition file and registering it.</p></article>
             <article><span>02 / STATE &amp; HISTORY</span><h3>Runs you can revisit</h3><p>The workflow sidebar lists runs shared across browsers using this local app. Temporal history events drive near-live status updates; its local development server keeps outcomes in memory.</p></article>
-            <article><span>03 / TWO LOCAL PROCESSES</span><h3>App + worker</h3><p>The web app and the Temporal development server with its workers run separately. The Temporal UI (default port 8233) lets you inspect a run’s timeline.</p></article>
+            <article><span>03 / TWO LOCAL PROCESSES</span><h3>App + worker</h3><p>The web app and the Temporal development server with its worker run separately. The Temporal UI (default port 8233) lets you inspect a run’s timeline.</p></article>
           </div>
-          <p class="architecture-caption">Default ports shown; they can be configured. This diagram describes new runs. Older flows may use You.com or simulated tools.</p>
+          <p class="architecture-caption">Default ports shown; they can be configured. This diagram describes new runs. Older flows may use You.com or simulated tools; continuing an older run that needs simulated tools requires a separate legacy worker.</p>
         </div>
       </section>
 

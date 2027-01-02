@@ -1,6 +1,6 @@
 import { condition, defineQuery, defineSignal, defineUpdate, proxyActivities, setHandler } from "@temporalio/workflow";
 import type { Activities } from "./activities.js";
-import type { AgentPrompt, FactoryPlan, FlowState, FlowStep, HumanDecision, ResearchProgress } from "./types.js";
+import type { FactoryPlan, FlowState, FlowStep, HumanDecision, ResearchProgress } from "./types.js";
 import type { AgentStep } from "../workflows/types.js";
 import type { RouterChoice } from "../router.js";
 
@@ -41,28 +41,17 @@ export async function factoryWorkflow(request: string, simulateFailure: boolean,
   let decision: HumanDecision | undefined;
 
   setHandler(defineQuery<FlowState>("flowState"), () => state);
-  setHandler(defineSignal<[AgentPrompt]>("agentPrompt"), (input) => {
-    if (!input || input.round !== state.round || find(input.step)?.status !== "running" ||
-        !Number.isSafeInteger(input.attempt) || input.attempt < 1 ||
-        typeof input.instructions !== "string" || typeof input.input !== "string" ||
-        !Array.isArray(input.tools) || input.tools.some((tool) => typeof tool !== "string")) return;
-    const prompts = state.prompts ??= [];
-    const index = prompts.findIndex((prompt) =>
-      prompt.round === input.round && prompt.step === input.step && prompt.attempt === input.attempt);
-    if (index >= 0) prompts[index] = input;
-    else prompts.push(input);
-  });
   setHandler(defineSignal<[ResearchProgress]>("researchProgress"), (input) => {
     const step = input && input.round === state.round ? find(input.step) : undefined;
     if (!step || step.status !== "running" ||
         (input.name !== "wikipedia_search" && input.name !== "wikipedia_read") ||
-        !["running", "completed", "failed"].includes(input.status) ||
+        !["completed", "failed"].includes(input.status) ||
         typeof input.id !== "string" || !input.id || input.id.length > 800 ||
         (input.detail !== undefined && (typeof input.detail !== "string" || input.detail.length > 500))) return;
     const tools = step.tools ??= [];
     const existing = tools.find((tool) => tool.id === input.id);
     if (existing) {
-      if (input.status !== "running" || existing.status === "running") existing.status = input.status;
+      existing.status = input.status;
       if (input.detail) existing.detail = input.detail;
     } else if (tools.length < 60) {
       tools.push({ id: input.id, name: input.name, status: input.status, ...(input.detail ? { detail: input.detail } : {}) });
@@ -121,7 +110,7 @@ export async function factoryWorkflow(request: string, simulateFailure: boolean,
       state.steps[index] = {
         ...state.steps[index],
         status: "completed",
-        output: selected.action === "approve" ? "Approved" : `Revision requested: ${selected.feedback}`,
+        output: selected.action === "approve" ? "Approved" : "Revision requested",
       };
       if (selected.action === "revise") {
         const feedback = selected.feedback!.trim();

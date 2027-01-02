@@ -252,7 +252,7 @@ test("isolated Temporal runs preserve research, retries, human decisions and leg
         assert.equal(quickState.steps[1].attempt, 2);
         assert.match(quickState.steps[2].output!, /no separate factual review/);
         assert.ok(quickState.steps[0].tools?.some((tool) => tool.name === "wikipedia_search"));
-        assert.deepEqual(quickState.prompts?.map((prompt) => prompt.step).sort(), ["answer", "draft", "quality"]);
+        assert.equal(quickState.prompts, undefined);
         await Worker.runReplayHistory({ workflowsPath }, await quick.fetchHistory(), quick.workflowId);
         assert.equal((await detailOf(quick.workflowId)).workflow, "quick-research");
         const dashboardWithFactory = await (await fetch(`${base}/api/dashboard`)).json() as { total: number; workflows: { id: string; count: number }[] };

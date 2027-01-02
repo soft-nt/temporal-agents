@@ -290,40 +290,6 @@ function describeTool(tool: Tool): (string | Node)[] {
   return [`${verb} `, detail];
 }
 
-function updatePrompts(chapter: HTMLElement, state: FlowState, step: FlowStep) {
-  const details = chapter.querySelector<HTMLDetailsElement>(".prompt-details");
-  if (!details) return;
-  const prompts = (state.prompts ?? []).filter((prompt) => prompt.step === step.id);
-  details.hidden = prompts.length === 0 && step.status === "pending";
-  const container = details.querySelector<HTMLElement>(".prompt-records")!;
-  const signature = JSON.stringify(prompts);
-  if (container.dataset.signature === signature) return;
-  container.dataset.signature = signature;
-  if (!prompts.length) {
-    container.textContent = "No prompt was recorded for this step.";
-    return;
-  }
-  container.replaceChildren(...prompts.map((prompt) => {
-    const record = document.createElement("section");
-    record.className = "prompt-record";
-    const heading = document.createElement("h4");
-    heading.textContent = `Round ${prompt.round}, attempt ${prompt.attempt}`;
-    record.append(heading);
-    for (const [label, value] of [
-      ["Instructions", prompt.instructions],
-      ["Input", prompt.input],
-      ["Available tools", prompt.tools.length ? prompt.tools.join("\n") : "None"],
-    ]) {
-      const title = document.createElement("h5");
-      title.textContent = label;
-      const text = document.createElement("pre");
-      text.textContent = value;
-      record.append(title, text);
-    }
-    return record;
-  }));
-}
-
 function renderToolEvent(tool: Tool): HTMLLIElement {
   const labels: Record<Tool["name"], string> = {
     wikipedia_search: "Search Wikipedia",
@@ -448,7 +414,6 @@ function updateFlow(state: FlowState) {
   steps.forEach((step, index) => {
     const stop = stops[index];
     const chapter = chapters[index];
-    updatePrompts(chapter, state, step);
     for (const element of [stop, chapter]) {
       element.dataset.state = step.status;
       element.dataset.retrying = String(!!step.retrying);

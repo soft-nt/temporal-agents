@@ -339,16 +339,6 @@ summary { cursor: pointer; }
   line-height: 1;
 }
 .activity-details[open] summary::after { content: "−"; }
-.prompt-details { margin-bottom: 30px; border-block: 1px solid var(--rule); }
-.prompt-details summary { min-height: 52px; display: flex; align-items: center; justify-content: space-between; font-weight: 750; list-style: none; }
-.prompt-details summary::-webkit-details-marker { display: none; }
-.prompt-details summary::after { content: "+"; color: var(--accent); font-size: 1.4rem; font-weight: 400; }
-.prompt-details[open] summary::after { content: "−"; }
-.prompt-records { padding-bottom: 18px; }
-.prompt-record + .prompt-record { margin-top: 24px; border-top: 1px solid var(--rule); padding-top: 20px; }
-.prompt-record h4, .prompt-record h5 { margin: 0 0 6px; }
-.prompt-record h5 { margin-top: 14px; font-size: 0.875rem; }
-.prompt-record pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .activity-count { margin-left: 4px; color: var(--muted); font-weight: 500; }
 .activity-summary { min-width: 0; display: grid; gap: 4px; }
 .activity-current { color: var(--accent); font-size: 0.875rem; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }

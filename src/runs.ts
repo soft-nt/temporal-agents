@@ -65,7 +65,10 @@ export async function submitHumanDecision(client: Client, id: string, decision: 
   // The frozen quick workflow has no decision handler; factory runs without a gate reject the update themselves.
   if (status.name !== "RUNNING" || type === "simpleAgentFlowWorkflow") return false;
   return client.connection.withDeadline(Date.now() + 10000, () =>
-    handle.executeUpdate<boolean, [HumanDecision]>("humanDecision", { args: [decision] }),
+    handle.executeUpdate<boolean, [HumanDecision]>("humanDecision", {
+      args: [decision],
+      updateId: `decision-${decision.round}-${decision.action}`,
+    }),
   );
 }
 

@@ -80,9 +80,7 @@ function chapter(step: Step, final: boolean): HTMLElement {
         element("summary", {}, element("span", { class: "activity-summary" },
           element("span", {}, "Activity ", element("span", { class: "activity-count" })),
           element("span", { class: "activity-current", hidden: "" }))),
-        element("ol", { class: "tool-events", "aria-label": `${step.label} agent activity` })),
-      element("details", { class: "prompt-details", hidden: "" },
-        element("summary", {}, "Agent prompts"), element("div", { class: "prompt-records" })));
+        element("ol", { class: "tool-events", "aria-label": `${step.label} agent activity` })));
   }
   body.append(element("div", { class: "step-output" }));
   return element("article", {

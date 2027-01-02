@@ -110,7 +110,6 @@ export function createActivities(harness: AgentHarness, temporal: Client) {
           ? (name === "web-you-search" || name === "wikipedia_search" ? args.query : name === "wikipedia_read" ? args.title : args.url) : undefined;
         const call: { name: ResearchToolName; detail?: string } = { name, ...(typeof detail === "string" ? { detail: detail.slice(0, 500) } : {}) };
         calls.set(event.callId, call);
-        report(event.callId, call, "running");
       }
       if (event.type === "tool-complete") {
         if (searches.has(event.callId) && event.success) searched = true;
@@ -164,7 +163,6 @@ export function createActivities(harness: AgentHarness, temporal: Client) {
       requireSearch: wikipedia && !!step.requireSearch,
       images,
       progress: wikipedia ? { round, step: step.id } : undefined,
-      record: { round, step: step.id },
     });
     return { content: formatStepResponse(step, searched, extracted, response, images), attempt };
   }

@@ -148,7 +148,7 @@ The image store defaults to the system temporary directory, in `copilot-agent-fl
 
 The default Wikimedia User-Agent identifies this demo with `https://github.com/soft-nt` as its public contact. Set `WIKIMEDIA_USER_AGENT` in both the worker and web-server environments to use a different app identifier and contact URL or email, as requested by [Wikimedia's User-Agent policy](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy). Wikipedia API requests are serialized and may be throttled by Wikimedia.
 
-Older research workflows retain You.com; older non-research workflows retain their original simulated tools and optional supplied-URL behavior. The simulated tools run as separate Temporal activities on a local worker.
+Older research workflows retain You.com; older non-research workflows retain their original simulated tools and optional supplied-URL behavior for replay. The local development startup does not run the separate fake-tools worker; an active legacy run requiring those activities needs a worker polling its original task queue.
 
 Open **Demo options** and check **Simulate a review-step failure and retry** to make the first review activity fail before its first Copilot request in the first round. Temporal waits 10 seconds, retries it once, and the flow shows the retry and recovery. You can also inspect the workflow in the Temporal UI. The retry policy applies only to that activity when this option is enabled; retries can duplicate a Copilot request if an attempt fails after sending it.
 
