@@ -74,7 +74,7 @@ export async function factoryWorkflow(request: string, simulateFailure: boolean,
 
   async function run(spec: AgentStep, stageIndex: number, position: number) {
     const index = state.steps.findIndex((step) => step.id === spec.id);
-    state.steps[index].status = "running";
+    state.steps[index] = { ...state.steps[index], status: "running", startedAt: Date.now() };
     const fail = simulateFailure && state.round === 1 && stageIndex === 1 && position === 0;
     try {
       const result = await (fail ? retrying : once).agentStep({
@@ -86,9 +86,11 @@ export async function factoryWorkflow(request: string, simulateFailure: boolean,
         ...(fail ? { simulateFailure: true } : {}),
       });
       outputs.set(spec.id, result.content);
-      state.steps[index] = { ...state.steps[index], status: "completed", output: result.content, attempt: result.attempt };
+      state.steps[index] = {
+        ...state.steps[index], status: "completed", completedAt: Date.now(), output: result.content, attempt: result.attempt,
+      };
     } catch (error) {
-      state.steps[index].status = "failed";
+      state.steps[index] = { ...state.steps[index], status: "failed", completedAt: Date.now() };
       if (spec.requireSearch) state.steps[index].output = "Research failed. Search may be unavailable or rate-limited; check the worker logs.";
       throw error;
     }
@@ -103,13 +105,14 @@ export async function factoryWorkflow(request: string, simulateFailure: boolean,
         continue;
       }
       const index = state.steps.findIndex((step) => step.id === gate.id);
-      state.steps[index].status = "waiting";
+      state.steps[index] = { ...state.steps[index], status: "waiting", startedAt: Date.now() };
       await condition(() => decision !== undefined);
       const selected = decision!;
       decision = undefined;
       state.steps[index] = {
         ...state.steps[index],
         status: "completed",
+        completedAt: Date.now(),
         output: selected.action === "approve" ? "Approved" : "Revision requested",
       };
       if (selected.action === "revise") {

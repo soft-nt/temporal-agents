@@ -28,6 +28,8 @@ export type AgentPrompt = {
 };
 export type StepState = {
   status: StepStatus;
+  startedAt?: number;
+  completedAt?: number;
   output?: string;
   attempt?: number;
   retrying?: boolean;

@@ -53,7 +53,8 @@ test("switching runs ignores stale progress and decision responses", async () =>
     round: 1,
     steps: [
       { id: "draft", kind: "agent", status: "completed" }, { id: "quality", kind: "agent", status: "completed" },
-      { id: "sources", kind: "agent", status: "completed" }, { id: "review", kind: "review", status: "waiting" },
+      { id: "sources", kind: "agent", status: "completed" },
+      { id: "review", kind: "review", status: "waiting", startedAt: Date.now() - 120_000 },
       { id: "answer", kind: "agent", status: "pending" },
     ],
   };
@@ -61,7 +62,8 @@ test("switching runs ignores stale progress and decision responses", async () =>
     workflow: "quick-research",
     round: 1,
     steps: [
-      { id: "draft", kind: "agent", status: "completed" }, { id: "quality", kind: "agent", status: "completed" },
+      { id: "draft", kind: "agent", status: "completed", startedAt: 1000, completedAt: 65000 },
+      { id: "quality", kind: "agent", status: "completed" },
       { id: "answer", kind: "agent", status: "completed", output: "answer" },
     ],
   };
@@ -164,6 +166,8 @@ test("switching runs ignores stale progress and decision responses", async () =>
   assert.equal(map.dataset.workflow, "reviewed-research");
   b.click();
   await until(() => document.querySelector("#status")!.textContent!.includes("final answer"));
+  assert.equal(document.querySelector(".stop-draft .step-status")!.textContent, "Done · 1m 4s");
+  assert.equal(document.querySelector("#draft-step .step-status")!.textContent, "Done · 1m 4s");
   assert.equal(map.dataset.workflow, "quick-research");
   assert.equal(document.querySelector("#run-workflow")!.textContent, "Research · Quick research");
   assert.ok(finalScrolls > 0, "explicitly selecting a completed run reveals the answer");
@@ -173,6 +177,8 @@ test("switching runs ignores stale progress and decision responses", async () =>
 
   a.click();
   await until(() => !document.querySelector<HTMLElement>("#human-controls")!.hidden);
+  assert.match(document.querySelector(".stop-review .step-status")!.textContent!, /^Waiting · 2m \d+s$/);
+  assert.match(document.querySelector("#review-step .step-status")!.textContent!, /^Waiting · 2m \d+s$/);
   assert.equal(map.dataset.workflow, "reviewed-research");
   assert.ok(reviewScrolls > 0, "explicitly selecting a waiting run reveals its review controls");
   const feedback = document.querySelector<HTMLTextAreaElement>("#feedback")!;

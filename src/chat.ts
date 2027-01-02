@@ -380,6 +380,21 @@ function selectStep(index: number, reveal = false) {
   else if (top > window.innerHeight * 0.7) window.scrollBy({ top: top - window.innerHeight * 0.45 });
 }
 
+function formatDuration(milliseconds: number): string {
+  const seconds = Math.floor(milliseconds / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+function stepDuration(step: Step, now: number): string | undefined {
+  if (step.startedAt === undefined) return;
+  const end = step.completedAt ?? (step.status === "running" || step.status === "waiting" ? now : undefined);
+  if (end === undefined || end < step.startedAt) return;
+  return formatDuration(end - step.startedAt);
+}
+
 function updateFlow(state: FlowState) {
   const definition = findWorkflow(state.workflow);
   if (definition) showWorkflow(definition);
@@ -414,10 +429,14 @@ function updateFlow(state: FlowState) {
   steps.forEach((step, index) => {
     const stop = stops[index];
     const chapter = chapters[index];
+    const duration = stepDuration(step, Date.now());
+    const stepLabel = step.kind === "review" && duration
+      ? `${step.status === "waiting" ? "Waiting" : "Review wait"} · ${duration}`
+      : `${step.retrying ? "Retrying" : labels[step.status]}${duration ? ` · ${duration}` : ""}`;
     for (const element of [stop, chapter]) {
       element.dataset.state = step.status;
       element.dataset.retrying = String(!!step.retrying);
-      setText(element.querySelector<HTMLElement>(".step-status")!, step.retrying ? "Retrying" : labels[step.status]);
+      setText(element.querySelector<HTMLElement>(".step-status")!, stepLabel);
     }
     setContent(stop.querySelector<HTMLElement>(".stop-note")!, describeStop(step, definitionSteps[index]));
     chapter.querySelector<HTMLElement>(".chapter-intro")!.hidden = step.status !== "pending" && step.status !== "waiting";

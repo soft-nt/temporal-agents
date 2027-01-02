@@ -73,7 +73,7 @@
         <div class="wrap help-section">
           <div class="section-heading">
             <div><p class="eyebrow">02 / THE TEAM</p><h2>Different roles.<br><em>One shared goal.</em></h2></div>
-            <p>Each Copilot agent gets a specific assignment; these are the research team. Test planning has its own planner, coverage reviewer, risk reviewer and synthesizer. They use no tools and see only the text you provide: no repository, files or web, and no tests are run. Select a step in the app’s diagram to see its work and status.</p>
+            <p>Each Copilot agent gets a specific assignment; these are the research team. Test planning has its own planner, coverage reviewer, risk reviewer and synthesizer. Test-planning agents use no tools and see only the text you provide: no repository, files or web, and no tests are run. Select a step in the app’s diagram to see its work and status.</p>
           </div>
           <div class="agent-grid">
             <article class="agent-card agent-research"><div class="card-top"><span class="agent-disc">Q</span><span>THE EXPLORER / 01</span></div><h3>Research</h3><p>Finds and reads relevant English Wikipedia articles, then turns the material into a cited draft.</p><div class="card-foot">SEARCH <span>→</span> READ <span>→</span> DRAFT</div></article>
@@ -81,7 +81,7 @@
             <article class="agent-card agent-sources"><div class="card-top"><span class="agent-disc">[1]</span><span>THE SECOND LOOK / 03</span></div><h3>Sources</h3><p>Only in Research with review: looks up claims again using Wikipedia. This is not independent verification.</p><div class="card-foot">CLAIMS <span>·</span> CITATIONS <span>·</span> GAPS</div></article>
             <article class="agent-card agent-final"><div class="card-top"><span class="agent-disc">A</span><span>THE SYNTHESIZER / 04</span></div><h3>Final answer</h3><p>Combines the draft and available reviews into a downloadable answer. Quick research finishes automatically.</p><div class="card-foot">DRAFT <span>+</span> REVIEWS <span>→</span> ANSWER</div></article>
           </div>
-          <div class="human-banner"><span class="human-disc">You</span><div><p class="eyebrow">THE MOST IMPORTANT ROLE</p><h3>The human in the loop.</h3><p>Research with review and Test planning wait for your decision. Read the draft and both reviews, then approve or explain what needs to change. Quick research does not pause.</p></div><span class="human-arrow" aria-hidden="true">↗</span></div>
+          <div class="human-banner"><span class="human-disc">You</span><div><p class="eyebrow">THE MOST IMPORTANT ROLE</p><h3>The human in the loop.</h3><p>Research with review and Test planning wait for your decision. For Research with review, read the draft and both the Quality and Sources reviews; for Test planning, read the draft and both reviews. Then approve or explain what needs to change. Quick research does not pause.</p></div><span class="human-arrow" aria-hidden="true">↗</span></div>
         </div>
       </section>
 
@@ -132,7 +132,7 @@
           <p>The diagram is more than a progress bar. It’s your window into what the team is doing.</p>
         </div>
         <div class="controls-grid">
-          <article><span class="control-icon">↗</span><h3>Explore a step</h3><p>Select a step on the diagram to see its status and output. The diagram shows the steps of the chosen workflow.</p></article>
+          <article><span class="control-icon">↗</span><h3>Explore a step</h3><p>Select a step on the diagram to see its status and output. Elapsed time appears with the step’s status while it runs or waits; review steps show time waiting for your decision. The diagram shows the steps of the chosen workflow.</p></article>
           <article><span class="control-icon">≋</span><h3>Look inside</h3><p>Expand <strong>Activity</strong> for tool calls and <strong>Agent prompts</strong> for recorded instructions, inputs and allowed tools on new runs.</p></article>
           <article><span class="control-icon">↺</span><h3>Return to your runs</h3><p>Use the sidebar's <strong>Active</strong> and <strong>History</strong> tabs to switch runs while they continue in the background. Select <strong>Share this session</strong> to bookmark or share its direct link. Search history by question or filter by status; select Next to scan older runs, even if a page has no matches. A warning means some questions could not be searched. Use the sidebar icon next to Test Factory to hide or reopen the sidebar. Needs-review runs come first on the visible active page.</p></article>
           <article><span class="control-icon">↓</span><h3>Take it with you</h3><p>When the final answer is ready, select <strong>Download PDF</strong>. It is generated on demand; images in local temporary storage may be included.</p></article>
@@ -152,7 +152,7 @@
             <article><span>01</span><h3>Check the results</h3><p>Research uses Wikipedia, which can be incomplete or outdated. Quick research has no separate factual review; the other flow's Wikipedia-based second look is not independent verification. A test plan comes only from your description and no tests are run. Check important points yourself.</p></article>
             <article><span>02</span><h3>Keep it appropriate</h3><p>Don’t submit sensitive information. Research queries and article titles go to Wikimedia; requests, feedback and outputs, including suggestion requests, are recorded in Temporal. Anyone using this local app can discover and open its runs.</p></article>
             <article><span>03</span><h3>Know what persists</h3><p>Session links remain stable while their run exists, but the local Temporal dev server keeps history in memory. Restarting it deletes runs and PDF availability; missing runs return you to a new workflow. Unsubmitted drafts last only in this tab until refresh. Temporary images may disappear separately.</p></article>
-            <article><span>04</span><h3>Mind your usage</h3><p>Agents use your local Copilot credentials. Quick research makes three Copilot requests. Research with review and Test planning make three per round and one after approval. Each workflow suggestion makes one. Requests may count toward your allowance.</p></article>
+            <article><span>04</span><h3>Mind your usage</h3><p>Agents use your local Copilot credentials. A standard Quick research run makes three Copilot requests. Research with review and Test planning make three per round and one after approval. Each workflow suggestion makes one. Retries may add requests, and requests may count toward your allowance.</p></article>
           </div>
           <div class="help-end"><div><p class="eyebrow">READY WHEN YOU ARE</p><h2>What will you<br><em>make next?</em></h2></div><a class="help-cta" href="/">Go to Test Factory <span aria-hidden="true">↗</span></a></div>
         </div>

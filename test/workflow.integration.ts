@@ -249,6 +249,8 @@ test("isolated Temporal runs preserve research, retries, human decisions and leg
         const quick = await start("quick topic", "quick-research", true);
         const quickState = await quick.result() as FlowState;
         assert.deepEqual(statuses(quickState), ["draft:completed", "quality:completed", "answer:completed"]);
+        assert.ok(quickState.steps.every((step) =>
+          typeof step.startedAt === "number" && typeof step.completedAt === "number" && step.completedAt >= step.startedAt));
         assert.equal(quickState.steps[1].attempt, 2);
         assert.match(quickState.steps[2].output!, /no separate factual review/);
         assert.ok(quickState.steps[0].tools?.some((tool) => tool.name === "wikipedia_search"));
@@ -266,6 +268,8 @@ test("isolated Temporal runs preserve research, retries, human decisions and leg
         const waitingPlan = await waitForReview(plan, 1);
         assert.deepEqual(statuses(waitingPlan),
           ["draft:completed", "coverage:completed", "risk:completed", "review:waiting", "answer:pending"]);
+        assert.ok(typeof waitingPlan.steps[3].startedAt === "number");
+        assert.equal(waitingPlan.steps[3].completedAt, undefined);
         assert.equal((await post(`/api/agents/${plan.workflowId}/decision`, { action: "revise", round: 1, feedback: "Add lockout" })).status, 200);
         await waitForReview(plan, 2);
         assert.equal((await post(`/api/agents/${plan.workflowId}/decision`, { action: "approve", round: 2 })).status, 200);
@@ -274,6 +278,10 @@ test("isolated Temporal runs preserve research, retries, human decisions and leg
         assert.equal(planCalls.length, 7);
         assert.ok(planCalls.every((call) => call.availableTools.length === 0));
         assert.ok(planCalls[3].prompt.includes("Risk review:") && planCalls[3].prompt.includes("Human feedback:\nAdd lockout"));
+        const planResult = await plan.result() as FlowState;
+        assert.ok(typeof planResult.steps[3].startedAt === "number");
+        assert.ok(typeof planResult.steps[3].completedAt === "number");
+        assert.ok(planResult.steps[3].completedAt! >= planResult.steps[3].startedAt!);
         await Worker.runReplayHistory({ workflowsPath }, await plan.fetchHistory(), plan.workflowId);
 
         const failedSearch = await start("fail-search", "quick-research");
