@@ -58,6 +58,7 @@ test("switching runs ignores stale progress and decision responses", async () =>
   let resolveProgress!: (response: Response) => void;
   let resolveDecision!: (response: Response) => void;
   let aRequests = 0;
+  let emptyActive = false;
   let resolveSearch!: (response: Response) => void;
   const searchUrls: string[] = [];
   const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { "Content-Type": "application/json" } });
@@ -69,6 +70,7 @@ test("switching runs ignores stale progress and decision responses", async () =>
       return json({ workflowId: idC });
     }
     if (url.startsWith("/api/agents?section=active")) {
+      if (emptyActive) return json({ entries: [] });
       if (url.includes("&token=")) return json({ entries: [{ id: idC, prompt: "Question C", status: "RUNNING" }] });
       return json({ entries: [{ id: idA, prompt: "Question A", status: "RUNNING" }], nextPageToken: "page2" });
     }
@@ -219,6 +221,17 @@ test("switching runs ignores stale progress and decision responses", async () =>
   document.querySelector<HTMLSelectElement>("#history-filter")!.value = "FAILED";
   document.querySelector<HTMLSelectElement>("#history-filter")!.dispatchEvent(new window.Event("change", { bubbles: true }));
   await until(() => searchUrls.some((url) => url.includes("q=new") && url.includes("status=FAILED")));
+  document.querySelector<HTMLButtonElement>("#active-next")!.click();
+  await until(() => document.querySelector("#active-list")!.textContent!.includes("Question C"));
+  const pendingStream = MockEventSource.instances.at(-1)!;
+  pendingStream.readyState = 0;
+  assert.equal(document.querySelector("#live-status")!.textContent, "Connecting...");
+  await new Promise((resolve) => setTimeout(resolve, 5200));
+  assert.equal(document.querySelector("#live-status")!.textContent, "Live connection delayed; checking periodically");
+  emptyActive = true;
+  document.querySelector<HTMLButtonElement>("#history-refresh")!.click();
+  await until(() => document.querySelector("#active-message")!.textContent === "No active workflows.");
+  assert.equal(document.querySelector("#live-status")!.textContent, "No active workflows");
   reconnected.close();
   window.close();
 });

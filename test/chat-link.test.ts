@@ -47,5 +47,6 @@ test("a permanent session link opens that run instead of the saved one", async (
   assert.equal(JSON.parse(saved.get(key)!).id, linked);
   assert.equal(window.location.pathname, `/session/${linked}`);
   assert.equal(document.querySelector<HTMLAnchorElement>("#session-link")!.href, `http://127.0.0.1:3000/session/${linked}`);
+  assert.equal(document.querySelector("#live-status")!.textContent, "No active workflows");
   window.close();
 });

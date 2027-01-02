@@ -90,7 +90,8 @@ const summaries = new Map<string, LiveSummary>();
 const feedbackDrafts = new Map<string, string>();
 let composeDraft = { text: input.value, simulateFailure: simulateFailure.checked, type: "simple" as WorkflowType };
 let liveSource: EventSource | undefined;
-let watchedIds = "";
+let liveConnectTimer: ReturnType<typeof setTimeout> | undefined;
+let watchedIds: string | undefined;
 let fallbackGeneration = 0;
 let reloadTimer: ReturnType<typeof setTimeout> | undefined;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -639,11 +640,13 @@ function watchActive() {
   const ids = pages.active.entries.map((entry) => entry.id).sort().join(",");
   if (ids === watchedIds) return;
   watchedIds = ids;
+  clearTimeout(liveConnectTimer);
+  liveConnectTimer = undefined;
   liveSource?.close();
   liveSource = undefined;
   fallbackGeneration++;
   if (!ids) {
-    liveStatus.textContent = "No active runs";
+    liveStatus.textContent = "No active workflows";
     return;
   }
   liveStatus.textContent = "Connecting...";
@@ -654,13 +657,22 @@ function watchActive() {
   }
   const source = new EventSource(`/api/agents/events?ids=${encodeURIComponent(ids)}`);
   liveSource = source;
+  liveConnectTimer = setTimeout(() => {
+    if (liveSource !== source || source.readyState === EventSource.OPEN) return;
+    liveStatus.textContent = "Live connection delayed; checking periodically";
+    void fallbackRefresh();
+  }, 5000);
   source.onopen = () => {
     if (liveSource !== source) return;
+    clearTimeout(liveConnectTimer);
+    liveConnectTimer = undefined;
     fallbackGeneration++;
     liveStatus.textContent = "Live updates";
   };
   source.onerror = () => {
     if (liveSource !== source) return;
+    clearTimeout(liveConnectTimer);
+    liveConnectTimer = undefined;
     liveStatus.textContent = "Reconnecting; checking periodically";
     for (const entry of pages.active.entries) summaries.set(entry.id, { id: entry.id, status: entry.status, attention: "unknown", stale: true });
     renderPage("active");
@@ -789,7 +801,7 @@ historyMore.addEventListener("click", () => movePage("history", true));
 historyPrev.addEventListener("click", () => movePage("history", false));
 window.setInterval(() => {
   void loadPage("active", true);
-  if (!liveSource || liveSource.readyState !== EventSource.OPEN) void fallbackRefresh();
+  if (typeof EventSource === "undefined" || !liveSource || liveSource.readyState !== EventSource.OPEN) void fallbackRefresh();
 }, 15000);
 void loadPage("active");
 void loadPage("history");
