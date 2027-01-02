@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
+import { createServer } from "node:net";
+import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import { Worker } from "@temporalio/worker";
@@ -9,6 +12,7 @@ import { toolTaskQueue } from "../src/temporal/config.js";
 import type { AgentHarness, HarnessRequest } from "../src/temporal/harness.js";
 import type { FlowState } from "../src/temporal/types.js";
 import type { agentFlowWorkflow } from "../src/temporal/workflows.js";
+import { listRuns, readRunMetadata } from "../src/history.js";
 
 test("isolated Temporal runs preserve research, retries, human decisions and legacy tools", { timeout: 90000 }, async () => {
   const env = await TestWorkflowEnvironment.createLocal();
@@ -84,9 +88,131 @@ test("isolated Temporal runs preserve research, retries, human decisions and leg
       await legacy.result();
 
       const failed = await env.client.workflow.start<typeof agentFlowWorkflow>("agentFlowWorkflow", {
-        taskQueue: queue, workflowId: randomUUID(), args: ["fail-search", false, [], true],
+        taskQueue: queue, workflowId: `copilot-v4-${randomUUID()}`, args: ["fail-search", false, [], true],
       });
       await assert.rejects(failed.result(), /Workflow execution failed/);
+
+      const first = await env.client.workflow.start<typeof agentFlowWorkflow>("agentFlowWorkflow", {
+        taskQueue: queue, workflowId: `copilot-v4-${randomUUID()}`, args: ["first research", false, [], true],
+      });
+      await waitForReview(first, 1);
+      const second = await env.client.workflow.start<typeof agentFlowWorkflow>("agentFlowWorkflow", {
+        taskQueue: queue, workflowId: `copilot-v4-${randomUUID()}`, args: ["second research", false, [], true],
+      });
+      await waitForReview(second, 1);
+      const request = {
+        namespace: env.client.workflow.options.namespace,
+        execution: { workflowId: second.workflowId },
+        waitNewEvent: true,
+        maximumPageSize: 100,
+      };
+      const initialHistory = await env.client.connection.withDeadline(Date.now() + 5000, () =>
+        env.client.workflowService.getWorkflowExecutionHistory(request));
+      assert.ok(initialHistory.history?.events?.length);
+      assert.ok(initialHistory.nextPageToken?.length, "long polling should provide a continuation cursor");
+      const nextHistory = env.client.connection.withDeadline(Date.now() + 5000, () =>
+        env.client.workflowService.getWorkflowExecutionHistory({ ...request, nextPageToken: initialHistory.nextPageToken }));
+      await second.signal("researchProgress", { round: 0 });
+      const observed = await nextHistory;
+      assert.ok(observed.history?.events?.length, "long poll should observe a later signal");
+      assert.equal(await first.executeUpdate("humanDecision", { args: [{ round: 1, action: "approve" }] }), true);
+      await first.result();
+
+      const found = [];
+      let token: string | undefined;
+      do {
+        const page = await listRuns(env.client, 1, token ? Buffer.from(token, "base64url") : undefined);
+        found.push(...page.entries);
+        token = page.nextPageToken;
+      } while (token);
+      assert.deepEqual(found.map((run) => run.id), [second.workflowId, first.workflowId, failed.workflowId]);
+      assert.deepEqual(found.map((run) => run.prompt), ["second research", "first research", "fail-search"]);
+      assert.deepEqual(found.map((run) => run.status), ["RUNNING", "COMPLETED", "FAILED"]);
+      assert.equal((await readRunMetadata(env.client, first.workflowId)).prompt, "first research");
+      assert.deepEqual(await readRunMetadata(env.client, `copilot-v4-${randomUUID()}`), {});
+      assert.equal((await second.query<FlowState>("flowState")).steps[3].status, "waiting");
+      assert.equal((await first.result()).steps[4].status, "completed");
+
+      const probe = createServer();
+      await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+      const port = (probe.address() as { port: number }).port;
+      await new Promise<void>((resolve, reject) => probe.close((error) => error ? reject(error) : resolve()));
+      const server = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
+        env: { ...process.env, PORT: String(port), TEMPORAL_PORT: env.address.split(":").at(-1)!, DEV_RELOAD: "0" },
+        stdio: "ignore",
+      });
+      const base = `http://127.0.0.1:${port}`;
+      try {
+        let response: Response | undefined;
+        for (let attempt = 0; attempt < 100; attempt++) {
+          try { response = await fetch(`${base}/api/agents?limit=1`); break; } catch { await new Promise((resolve) => setTimeout(resolve, 100)); }
+        }
+        assert.ok(response, "web server did not start");
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get("cache-control"), "no-store");
+        const page = await response.json() as { entries: { id: string }[]; nextPageToken: string };
+        assert.equal(page.entries[0].id, second.workflowId);
+        const next = await (await fetch(`${base}/api/agents?limit=1&token=${encodeURIComponent(page.nextPageToken)}`)).json() as { entries: { id: string }[] };
+        assert.equal(next.entries[0].id, first.workflowId);
+        const active = await (await fetch(`${base}/api/agents?section=active`)).json() as { entries: { id: string }[] };
+        assert.deepEqual(active.entries.map((entry) => entry.id), [second.workflowId]);
+        const history = await (await fetch(`${base}/api/agents?section=history`)).json() as { entries: { id: string }[] };
+        assert.deepEqual(history.entries.map((entry) => entry.id), [first.workflowId, failed.workflowId]);
+        assert.equal((await fetch(`${base}/api/agents?limit=0`)).status, 400);
+        assert.equal((await fetch(`${base}/api/agents?token=bad!`)).status, 400);
+        const detail = await (await fetch(`${base}/api/agents/${second.workflowId}?metadata=1`)).json() as { prompt: string; flow: FlowState };
+        assert.equal(detail.prompt, "second research");
+        assert.equal(detail.flow.steps[3].status, "waiting");
+        const completed = await (await fetch(`${base}/api/agents/${first.workflowId}?metadata=1`)).json() as { prompt: string; flow: FlowState };
+        assert.equal(completed.prompt, "first research");
+        assert.equal(completed.flow.steps[4].status, "completed");
+        const pdf = await fetch(`${base}/api/agents/${first.workflowId}/pdf`);
+        assert.equal(pdf.status, 200);
+        assert.equal(pdf.headers.get("content-type"), "application/pdf");
+        assert.equal((await fetch(`${base}/api/agents/copilot-v4-${randomUUID()}`)).status, 404);
+        const abortEvents = new AbortController();
+        const events = await fetch(`${base}/api/agents/events?ids=${second.workflowId}`, { signal: abortEvents.signal });
+        assert.equal(events.status, 200);
+        const reader = events.body!.getReader();
+        const decoder = new TextDecoder();
+        let eventBuffer = "";
+        const waitForSummary = async (predicate: (summary: any) => boolean) => {
+          const deadline = Date.now() + 15000;
+          while (Date.now() < deadline) {
+            const chunk = await reader.read();
+            if (chunk.done) throw new Error("Event stream ended");
+            eventBuffer += decoder.decode(chunk.value, { stream: true });
+            let end: number;
+            while ((end = eventBuffer.indexOf("\n\n")) >= 0) {
+              const event = eventBuffer.slice(0, end);
+              eventBuffer = eventBuffer.slice(end + 2);
+              const data = event.split("\n").find((line) => line.startsWith("data: "));
+              if (data && predicate(JSON.parse(data.slice(6)))) return;
+            }
+          }
+          throw new Error("Timed out waiting for live summary");
+        };
+        await waitForSummary((summary) => summary.id === second.workflowId && summary.attention === "review");
+        const revise = await fetch(`${base}/api/agents/${second.workflowId}/decision`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: base },
+          body: JSON.stringify({ action: "revise", round: 1, feedback: "Revise this" }),
+        });
+        assert.equal(revise.status, 200);
+        await waitForReview(second, 2);
+        const approve = await fetch(`${base}/api/agents/${second.workflowId}/decision`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: base },
+          body: JSON.stringify({ action: "approve", round: 2 }),
+        });
+        assert.equal(approve.status, 200);
+        await second.result();
+        await waitForSummary((summary) => summary.status === "COMPLETED");
+        abortEvents.abort();
+      } finally {
+        server.kill("SIGTERM");
+        await once(server, "exit");
+      }
     });
   } finally {
     toolWorker.shutdown();

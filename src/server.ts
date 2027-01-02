@@ -10,6 +10,8 @@ import type { FlowState, HumanDecision } from "./temporal/types.js";
 import { taskQueue, temporalAddress } from "./temporal/config.js";
 import { createSummaryPdf } from "./pdf.js";
 import { cleanupImageStores, readStoredImage, validWorkflowId } from "./image-store.js";
+import { listRuns, readRunMetadata } from "./history.js";
+import { LiveMonitor } from "./live-monitor.js";
 
 const port = Number(process.env.PORT ?? 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -53,6 +55,8 @@ function workflowHandle(client: Client, id: string) {
 }
 
 let temporalClientPromise: Promise<{ connection: Connection; client: Client }> | undefined;
+const liveMonitor = new LiveMonitor(() => withTemporal(async (client) => client));
+const liveConnections = new Set<express.Response>();
 
 app.use((req, res, next) => {
   if (req.headers.host !== `127.0.0.1:${port}`) {
@@ -107,13 +111,59 @@ app.post("/api/agents", async (req, res) => {
   }
 });
 
+app.get("/api/agents", async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const size = req.query.limit === undefined ? 20 : Number(req.query.limit);
+  const token = req.query.token;
+  const section = req.query.section;
+  if (!Number.isInteger(size) || size < 1 || size > 50 ||
+      (section !== undefined && section !== "active" && section !== "history") ||
+      (token !== undefined && (typeof token !== "string" || token.length > 4096 || !/^[A-Za-z0-9_-]+$/.test(token) ||
+        Buffer.from(token, "base64url").toString("base64url") !== token))) {
+    res.status(400).json({ error: "Invalid history page." });
+    return;
+  }
+  try {
+    const page = await withTemporal((client) => listRuns(client, size, token ? Buffer.from(token as string, "base64url") : undefined, section));
+    res.json(page);
+  } catch (error) {
+    if (token && typeof error === "object" && error !== null && "code" in error && error.code === 3) {
+      res.status(400).json({ error: "Invalid history page." });
+      return;
+    }
+    console.error("Could not retrieve research history:", error);
+    res.status(503).json({ error: "Could not load history. Check that Temporal is running." });
+  }
+});
+
+app.get("/api/agents/events", (req, res) => {
+  const ids = typeof req.query.ids === "string" ? req.query.ids.split(",") : [];
+  if (!ids.length || ids.length > 20 || ids.some((id) => !validWorkflowId(id)) || new Set(ids).size !== ids.length) {
+    res.status(400).json({ error: "Provide up to 20 valid workflow IDs." });
+    return;
+  }
+  res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+  res.flushHeaders();
+  liveConnections.add(res);
+  const send = (summary: unknown) => {
+    if (!res.write(`event: summary\ndata: ${JSON.stringify(summary)}\n\n`)) res.end();
+  };
+  const unsubscribe = ids.map((id) => liveMonitor.subscribe(id, send));
+  const heartbeat = setInterval(() => { if (!res.write(": heartbeat\n\n")) res.end(); }, 15000);
+  res.on("close", () => {
+    liveConnections.delete(res);
+    clearInterval(heartbeat);
+    unsubscribe.forEach((stop) => stop());
+  });
+});
+
 app.get("/api/agents/:id", async (req, res) => {
   if (!validWorkflowId(req.params.id)) {
     res.sendStatus(404);
     return;
   }
   try {
-    const { status, flow, temporalUrl } = await withTemporal(async (temporal) => {
+    const { status, flow, temporalUrl, metadata } = await withTemporal(async (temporal) => {
       const connection = temporal.connection;
       const handle = workflowHandle(temporal, req.params.id);
       const description = await handle.describe();
@@ -135,9 +185,10 @@ app.get("/api/agents/:id", async (req, res) => {
       if (description.status.name === "COMPLETED" && !flow) {
         flow = await handle.result();
       }
-      return { status: description.status.name, flow, temporalUrl: temporalTimelineUrl(req.params.id, description.runId) };
+      const metadata = req.query.metadata === "1" ? await readRunMetadata(temporal, req.params.id, description.runId) : {};
+      return { status: description.status.name, flow, temporalUrl: temporalTimelineUrl(req.params.id, description.runId), metadata };
     });
-    res.set("Cache-Control", "no-store").json({ status, flow, temporalUrl });
+    res.set("Cache-Control", "no-store").json({ status, flow, temporalUrl, ...metadata });
   } catch (error) {
     if (error instanceof WorkflowNotFoundError) {
       res.status(404).json({ error: "Workflow not found. The Temporal development server may have restarted." });
@@ -285,6 +336,8 @@ imageCleanupTimer.unref();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
     clearInterval(imageCleanupTimer);
+    for (const connection of liveConnections) connection.end();
+    liveMonitor.close();
     closeDevReload();
     server.close();
     if (temporalClientPromise) {

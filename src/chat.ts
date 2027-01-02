@@ -27,6 +27,22 @@ const approve = document.querySelector<HTMLButtonElement>("#approve")!;
 const revise = document.querySelector<HTMLButtonElement>("#revise")!;
 const decisionMessage = document.querySelector<HTMLElement>("#decision-message")!;
 const stops = Array.from(document.querySelectorAll<HTMLButtonElement>(".stop"));
+const sidebar = document.querySelector<HTMLElement>("#workflow-sidebar")!;
+const sidebarOpen = document.querySelector<HTMLButtonElement>("#sidebar-open")!;
+const sidebarClose = document.querySelector<HTMLButtonElement>("#sidebar-close")!;
+const workspace = document.querySelector<HTMLElement>(".workspace")!;
+const sidebarCollapse = document.querySelector<HTMLButtonElement>("#sidebar-collapse")!;
+const sidebarExpand = document.querySelector<HTMLButtonElement>("#sidebar-expand")!;
+const activeList = document.querySelector<HTMLOListElement>("#active-list")!;
+const historyList = document.querySelector<HTMLOListElement>("#history-list")!;
+const activeMessage = document.querySelector<HTMLElement>("#active-message")!;
+const historyMessage = document.querySelector<HTMLElement>("#history-message")!;
+const historyRefresh = document.querySelector<HTMLButtonElement>("#history-refresh")!;
+const activePrev = document.querySelector<HTMLButtonElement>("#active-prev")!;
+const activeNext = document.querySelector<HTMLButtonElement>("#active-next")!;
+const historyPrev = document.querySelector<HTMLButtonElement>("#history-prev")!;
+const historyMore = document.querySelector<HTMLButtonElement>("#history-more")!;
+const liveStatus = document.querySelector<HTMLElement>("#live-status")!;
 const stopNotes = stops.map((stop) => stop.querySelector<HTMLElement>(".stop-note")!.textContent!);
 const chapters = Array.from(document.querySelectorAll<HTMLElement>(".chapter"));
 const flowMap = createFlowMap(
@@ -44,6 +60,21 @@ let latest: FlowState | undefined;
 let submittedRound: number | undefined;
 let decisionBusy = false;
 let followed: string | undefined;
+let selection = 0;
+type HistoryEntry = { id: string; type?: string; prompt?: string; simulateFailure?: boolean; status: string; startedAt?: string };
+type LiveSummary = { id: string; status: string; attention: "review" | "working" | "unknown"; stale: boolean };
+type Page = { entries: HistoryEntry[]; cursor?: string; next?: string; previous: (string | undefined)[]; generation: number };
+const pages: Record<"active" | "history", Page> = {
+  active: { entries: [], previous: [], generation: 0 },
+  history: { entries: [], previous: [], generation: 0 },
+};
+const summaries = new Map<string, LiveSummary>();
+const feedbackDrafts = new Map<string, string>();
+let composeDraft = { text: input.value, simulateFailure: simulateFailure.checked };
+let liveSource: EventSource | undefined;
+let watchedIds = "";
+let fallbackGeneration = 0;
+let reloadTimer: ReturnType<typeof setTimeout> | undefined;
 
 function saveRun(run?: SavedRun) {
   try {
@@ -82,7 +113,7 @@ function setMode(mode: "compose" | "run") {
 
 function setBusy(busy: boolean) {
   editQuestion.hidden = busy;
-  send.disabled = reset.disabled = useExample.disabled = input.disabled = simulateFailure.disabled = busy;
+  send.disabled = useExample.disabled = input.disabled = simulateFailure.disabled = busy;
   exampleChips.forEach((chip) => { chip.disabled = busy; });
 }
 
@@ -324,6 +355,7 @@ function updateFlow(state: FlowState) {
 
 function resetFlow() {
   latest = undefined;
+  decisionBusy = false;
   temporalLink.hidden = true;
   temporalLink.removeAttribute("href");
   submittedRound = undefined;
@@ -338,14 +370,47 @@ async function responseData<T>(response: Response): Promise<T> {
   return data;
 }
 
-async function monitor(id: string) {
+async function monitor(id: string, generation: number) {
+  let first = true;
   while (true) {
-    const progress = await fetch(`/api/agents/${encodeURIComponent(id)}`);
+    const progress = await fetch(`/api/agents/${encodeURIComponent(id)}${first ? "?metadata=1" : ""}`);
+    if (generation !== selection) return;
     if (progress.status === 404) {
-      temporalLink.hidden = true;
-      temporalLink.removeAttribute("href");
+      if (form.dataset.mode === "compose") {
+        composeDraft = { text: input.value, simulateFailure: simulateFailure.checked };
+      } else {
+        if (composeDraft.text === input.defaultValue && !composeDraft.simulateFailure && input.value !== "Research question unavailable") {
+          composeDraft = { text: input.value, simulateFailure: simulateFailure.checked };
+        }
+        input.value = composeDraft.text;
+        simulateFailure.checked = composeDraft.simulateFailure;
+      }
+      selection++;
+      workflowId = undefined;
+      saveRun();
+      downloadPdf.hidden = true;
+      downloadPdf.removeAttribute("href");
+      setMode("compose");
+      updateCharacterCount();
+      resetFlow();
+      setBusy(false);
+      document.querySelectorAll<HTMLButtonElement>(".history-list button").forEach((button) => button.setAttribute("aria-current", "false"));
+      setStatus("The previous workflow is no longer available. Temporal may have restarted; start a new workflow.", "error");
+      void loadPage("active", true);
+      void loadPage("history", true);
+      return;
     }
-    const data = await responseData<{ status: string; flow?: FlowState; temporalUrl?: string }>(progress);
+    const data = await responseData<{ status: string; flow?: FlowState; temporalUrl?: string; prompt?: string; simulateFailure?: boolean }>(progress);
+    if (generation !== selection) return;
+    if (first) {
+      first = false;
+      if (form.dataset.mode === "run") {
+        if (data.prompt) input.value = data.prompt;
+        if (typeof data.simulateFailure === "boolean") simulateFailure.checked = data.simulateFailure;
+      }
+      updateCharacterCount();
+      saveRun({ id, prompt: data.prompt ?? input.value, simulateFailure: data.simulateFailure ?? simulateFailure.checked });
+    }
     if (data.temporalUrl) {
       temporalLink.href = data.temporalUrl;
       temporalLink.hidden = false;
@@ -368,24 +433,231 @@ async function monitor(id: string) {
       ? submittedRound === latest.round ? "Decision accepted. Continuing..." : "Read the draft and both reviews, then approve it or ask for changes."
       : data.flow ? describeProgress(data.flow) : "Waiting for the worker...");
     await new Promise((resolve) => setTimeout(resolve, 1000));
+    if (generation !== selection) return;
   }
 }
 
-async function track(id: string) {
-  setBusy(true);
+async function track(id: string, generation: number) {
   try {
-    await monitor(id);
+    await monitor(id, generation);
   } catch (error) {
-    setStatus(`${error instanceof Error ? error.message : "Request failed."} Refresh to reconnect if the workflow is still running.`, "error");
-  } finally {
-    setBusy(false);
+    if (generation === selection) setStatus(`${error instanceof Error ? error.message : "Request failed."} Refresh to reconnect if the workflow is still running.`, "error");
   }
 }
+
+function rememberDrafts() {
+  if (form.dataset.mode === "compose") composeDraft = { text: input.value, simulateFailure: simulateFailure.checked };
+  if (workflowId) feedbackDrafts.set(workflowId, feedback.value);
+}
+
+function setSidebar(open: boolean) {
+  sidebar.dataset.open = String(open);
+  sidebarOpen.setAttribute("aria-expanded", String(open));
+  if (open) sidebarClose.focus();
+  else sidebarOpen.focus();
+}
+
+function openRun(run: HistoryEntry | SavedRun) {
+  rememberDrafts();
+  const generation = ++selection;
+  workflowId = run.id;
+  resetFlow();
+  feedback.value = feedbackDrafts.get(run.id) ?? "";
+  downloadPdf.hidden = true;
+  input.value = run.prompt ?? "Research question unavailable";
+  simulateFailure.checked = run.simulateFailure ?? false;
+  updateCharacterCount();
+  setBusy(false);
+  setMode("run");
+  saveRun({ id: run.id, prompt: input.value, simulateFailure: simulateFailure.checked });
+  setStatus("Reconnecting to workflow...");
+  document.querySelectorAll<HTMLButtonElement>(".history-list button").forEach((button) => {
+    button.setAttribute("aria-current", String(button.dataset.id === run.id));
+  });
+  if (sidebar.dataset.open === "true") setSidebar(false);
+  void track(run.id, generation);
+}
+
+function renderPage(section: "active" | "history") {
+  const page = pages[section];
+  const list = section === "active" ? activeList : historyList;
+  const focusedId = document.activeElement instanceof HTMLElement && list.contains(document.activeElement)
+    ? document.activeElement.dataset.id : undefined;
+  const ordered = [...page.entries];
+  if (section === "active") ordered.sort((a, b) =>
+    Number(summaries.get(b.id)?.attention === "review" && !summaries.get(b.id)?.stale) -
+    Number(summaries.get(a.id)?.attention === "review" && !summaries.get(a.id)?.stale));
+  list.replaceChildren(...ordered.map((run) => {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.disabled = !!run.type && run.type !== "research";
+    button.dataset.id = run.id;
+    button.setAttribute("aria-current", String(run.id === workflowId));
+    const title = document.createElement("span");
+    title.className = "history-title";
+    title.textContent = run.prompt ? run.prompt.slice(0, 100) + (run.prompt.length > 100 ? "…" : "") : "Research question unavailable";
+    const meta = document.createElement("span");
+    meta.className = "history-meta";
+    const summary = summaries.get(run.id);
+    const label = button.disabled ? "Unsupported workflow" :
+      section !== "active" ? run.status.toLowerCase().replaceAll("_", " ") :
+      !summary ? "Checking status" : summary.stale ? "Status unavailable" :
+        summary.attention === "review" ? "Needs review" :
+          summary.attention === "working" ? "In progress" :
+            summary.status === "RUNNING" ? "Status unavailable" : summary.status.toLowerCase().replaceAll("_", " ");
+    meta.dataset.attention = summary?.attention ?? "unknown";
+    const date = run.startedAt && !Number.isNaN(Date.parse(run.startedAt))
+      ? ` · ${new Date(run.startedAt).toLocaleDateString()}` : "";
+    meta.textContent = `${run.type === "research" || !run.type ? "Research" : "Workflow"} · ${label}${date}`;
+    button.append(title, meta);
+    button.addEventListener("click", () => openRun(run));
+    item.append(button);
+    return item;
+  }));
+  if (focusedId) list.querySelector<HTMLButtonElement>(`button[data-id="${focusedId}"]`)?.focus({ preventScroll: true });
+  (section === "active" ? activePrev : historyPrev).hidden = page.previous.length === 0;
+  (section === "active" ? activeNext : historyMore).hidden = !page.next;
+}
+
+async function loadPage(section: "active" | "history", quiet = false) {
+  const page = pages[section];
+  const generation = ++page.generation;
+  const message = section === "active" ? activeMessage : historyMessage;
+  if (!quiet) message.textContent = "Loading...";
+  try {
+    const query = `?section=${section}&limit=20${page.cursor ? `&token=${encodeURIComponent(page.cursor)}` : ""}`;
+    const data = await responseData<{ entries: HistoryEntry[]; nextPageToken?: string }>(await fetch(`/api/agents${query}`));
+    if (generation !== page.generation) return;
+    page.entries = data.entries;
+    page.next = data.nextPageToken;
+    if (section === "active") {
+      const current = new Set(page.entries.map((entry) => entry.id));
+      for (const id of summaries.keys()) if (!current.has(id)) summaries.delete(id);
+    }
+    message.textContent = page.entries.length ? (section === "active" ? "Review first on this page." : "") :
+      page.next ? "No matching runs on this page." : section === "active" ? "No active workflows." : "No history yet.";
+    renderPage(section);
+    if (section === "active") watchActive();
+  } catch (error) {
+    if (generation !== page.generation) return;
+    message.textContent = error instanceof Error ? error.message : "Could not load workflows.";
+    if (section === "active") {
+      for (const entry of page.entries) summaries.set(entry.id, { id: entry.id, status: entry.status, attention: "unknown", stale: true });
+      liveStatus.textContent = "Status unavailable";
+      renderPage("active");
+    }
+  }
+}
+
+function watchActive() {
+  const ids = pages.active.entries.map((entry) => entry.id).sort().join(",");
+  if (ids === watchedIds) return;
+  watchedIds = ids;
+  liveSource?.close();
+  liveSource = undefined;
+  fallbackGeneration++;
+  if (!ids) {
+    liveStatus.textContent = "No active runs";
+    return;
+  }
+  liveStatus.textContent = "Connecting...";
+  if (typeof EventSource === "undefined") {
+    liveStatus.textContent = "Checking periodically";
+    void fallbackRefresh();
+    return;
+  }
+  const source = new EventSource(`/api/agents/events?ids=${encodeURIComponent(ids)}`);
+  liveSource = source;
+  source.onopen = () => {
+    if (liveSource !== source) return;
+    fallbackGeneration++;
+    liveStatus.textContent = "Live updates";
+  };
+  source.onerror = () => {
+    if (liveSource !== source) return;
+    liveStatus.textContent = "Reconnecting; checking periodically";
+    for (const entry of pages.active.entries) summaries.set(entry.id, { id: entry.id, status: entry.status, attention: "unknown", stale: true });
+    renderPage("active");
+    void fallbackRefresh();
+  };
+  source.addEventListener("summary", (event) => {
+    if (liveSource !== source) return;
+    try {
+      const summary = JSON.parse((event as MessageEvent).data) as LiveSummary;
+      if (!pages.active.entries.some((entry) => entry.id === summary.id)) return;
+      summaries.set(summary.id, summary);
+      renderPage("active");
+      if (!summary.stale && !["RUNNING", "UNKNOWN", "UNSPECIFIED"].includes(summary.status)) {
+        clearTimeout(reloadTimer);
+        reloadTimer = setTimeout(() => { void loadPage("active", true); void loadPage("history", true); }, 500);
+      }
+    } catch { liveStatus.textContent = "Live update unavailable"; }
+  });
+}
+
+async function fallbackRefresh() {
+  const generation = ++fallbackGeneration;
+  const entries = [...pages.active.entries];
+  for (let i = 0; i < entries.length; i += 5) {
+    await Promise.all(entries.slice(i, i + 5).map(async (entry) => {
+      try {
+        const data = await responseData<{ status: string; flow?: FlowState }>(await fetch(`/api/agents/${encodeURIComponent(entry.id)}`));
+        if (generation !== fallbackGeneration) return;
+        summaries.set(entry.id, { id: entry.id, status: data.status, stale: false,
+          attention: !data.flow ? "unknown" : data.flow.steps[3]?.status === "waiting" ? "review" : "working" });
+      } catch {
+        if (generation === fallbackGeneration) summaries.set(entry.id, { id: entry.id, status: entry.status, attention: "unknown", stale: true });
+      }
+    }));
+  }
+  if (generation === fallbackGeneration) renderPage("active");
+}
+
+function movePage(section: "active" | "history", next: boolean) {
+  const page = pages[section];
+  if (next && page.next) {
+    page.previous.push(page.cursor);
+    page.cursor = page.next;
+  } else if (!next && page.previous.length) page.cursor = page.previous.pop();
+  else return;
+  void loadPage(section);
+}
+
+sidebarOpen.addEventListener("click", () => setSidebar(true));
+sidebarClose.addEventListener("click", () => setSidebar(false));
+sidebarCollapse.addEventListener("click", () => {
+  workspace.dataset.sidebarCollapsed = "true";
+  sidebarCollapse.setAttribute("aria-expanded", "false");
+  sidebarExpand.setAttribute("aria-expanded", "false");
+  sidebarExpand.focus();
+});
+sidebarExpand.addEventListener("click", () => {
+  workspace.dataset.sidebarCollapsed = "false";
+  sidebarCollapse.setAttribute("aria-expanded", "true");
+  sidebarExpand.setAttribute("aria-expanded", "true");
+  sidebarCollapse.focus();
+});
+sidebar.addEventListener("keydown", (event) => { if (event.key === "Escape" && sidebar.dataset.open === "true") setSidebar(false); });
+historyRefresh.addEventListener("click", () => { void loadPage("active"); void loadPage("history"); });
+activeNext.addEventListener("click", () => movePage("active", true));
+activePrev.addEventListener("click", () => movePage("active", false));
+historyMore.addEventListener("click", () => movePage("history", true));
+historyPrev.addEventListener("click", () => movePage("history", false));
+window.setInterval(() => {
+  void loadPage("active", true);
+  if (!liveSource || liveSource.readyState !== EventSource.OPEN) void fallbackRefresh();
+}, 15000);
+void loadPage("active");
+void loadPage("history");
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const prompt = input.value.trim();
   if (!prompt) return;
+  const failureSetting = simulateFailure.checked;
+  composeDraft = { text: input.value, simulateFailure: failureSetting };
+  const generation = ++selection;
   setBusy(true);
   setMode("run");
   window.scrollTo({ top: 0 });
@@ -398,13 +670,20 @@ form.addEventListener("submit", async (event) => {
     const response = await fetch("/api/agents", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: prompt, simulateFailure: simulateFailure.checked, research: true }),
+      body: JSON.stringify({ message: prompt, simulateFailure: failureSetting, research: true }),
     });
     const started = await responseData<{ workflowId: string }>(response);
+    if (composeDraft.text.trim() === prompt && composeDraft.simulateFailure === failureSetting) {
+      composeDraft = { text: input.defaultValue, simulateFailure: false };
+    }
+    void loadPage("active", true);
+    if (generation !== selection) return;
     workflowId = started.workflowId;
-    saveRun({ id: workflowId, prompt, simulateFailure: simulateFailure.checked });
-    await track(workflowId);
+    saveRun({ id: workflowId, prompt, simulateFailure: failureSetting });
+    setBusy(false);
+    await track(workflowId, generation);
   } catch (error) {
+    if (generation !== selection) return;
     setStatus(error instanceof Error ? error.message : "Could not start workflow.", "error");
     setBusy(false);
     setMode("compose");
@@ -421,24 +700,31 @@ async function submitDecision(action: HumanDecision["action"]) {
     return;
   }
   const round = latest.round;
+  const id = workflowId;
+  const generation = selection;
   decisionBusy = true;
   decisionMessage.textContent = "";
   updateHumanControls();
   try {
-    const response = await fetch(`/api/agents/${encodeURIComponent(workflowId)}/decision`, {
+    const response = await fetch(`/api/agents/${encodeURIComponent(id)}/decision`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ round, action, ...(action === "revise" ? { feedback: text } : {}) }),
     });
     await responseData<{ accepted: boolean }>(response);
+    if (feedbackDrafts.get(id)?.trim() === text) feedbackDrafts.delete(id);
+    if (generation !== selection) return;
     submittedRound = round;
     feedback.value = "";
+    feedbackDrafts.delete(id);
     setStatus("Decision accepted. Continuing...");
   } catch (error) {
-    decisionMessage.textContent = error instanceof Error ? error.message : "Could not submit decision.";
+    if (generation === selection) decisionMessage.textContent = error instanceof Error ? error.message : "Could not submit decision.";
   } finally {
-    decisionBusy = false;
-    updateHumanControls();
+    if (generation === selection) {
+      decisionBusy = false;
+      updateHumanControls();
+    }
   }
 }
 
@@ -452,6 +738,7 @@ document.querySelectorAll<HTMLButtonElement>("[data-open-step]").forEach((link) 
 });
 
 editQuestion.addEventListener("click", () => {
+  composeDraft = { text: input.value, simulateFailure: simulateFailure.checked };
   setMode("compose");
   input.focus();
 });
@@ -474,14 +761,19 @@ exampleChips.forEach((chip) => {
 });
 
 reset.addEventListener("click", () => {
+  rememberDrafts();
+  selection++;
   workflowId = undefined;
   saveRun();
   downloadPdf.hidden = true;
-  input.value = input.defaultValue;
+  input.value = composeDraft.text;
   setMode("compose");
   updateCharacterCount();
-  simulateFailure.checked = false;
+  simulateFailure.checked = composeDraft.simulateFailure;
   resetFlow();
+  setBusy(false);
+  document.querySelectorAll<HTMLButtonElement>(".history-list button").forEach((button) => button.setAttribute("aria-current", "false"));
+  if (sidebar.dataset.open === "true") setSidebar(false);
   setStatus(idleStatus);
   input.focus();
 });
@@ -500,10 +792,5 @@ input.addEventListener("keydown", (event) => {
 const saved = readRun();
 updateCharacterCount();
 if (saved) {
-  workflowId = saved.id;
-  input.value = saved.prompt;
-  simulateFailure.checked = saved.simulateFailure;
-  setMode("run");
-  setStatus("Reconnecting to workflow...");
-  void track(saved.id);
+  openRun(saved);
 }

@@ -113,7 +113,7 @@
           </div>
           <div class="architecture-details">
             <article><span>01 / COORDINATION</span><h3>Workflow, not a group chat</h3><p>The workflow schedules the draft, starts both reviews in parallel, and waits for your approval or revision. Activities run the actual agent sessions and report their progress back.</p></article>
-            <article><span>02 / STATE &amp; HISTORY</span><h3>A run you can revisit</h3><p>The browser keeps the active run ID in session storage and asks the web server for updates. Temporal records the run’s history; its local development server keeps that history in memory.</p></article>
+            <article><span>02 / STATE &amp; HISTORY</span><h3>Runs you can revisit</h3><p>The workflow sidebar lists runs shared across browsers using this local app. Temporal history events drive near-live status updates; its local development server keeps outcomes in memory.</p></article>
             <article><span>03 / TWO LOCAL PROCESSES</span><h3>App + worker</h3><p>The web app and the Temporal development server with its workers run separately. The Temporal UI (default port 8233) lets you inspect a run’s timeline.</p></article>
           </div>
           <p class="architecture-caption">Default ports shown; they can be configured. This diagram describes new research runs. Older flows may use You.com or simulated tools.</p>
@@ -128,8 +128,8 @@
         <div class="controls-grid">
           <article><span class="control-icon">↗</span><h3>Explore a step</h3><p>Select Research, Quality, Sources, Your review or Final answer on the diagram to see its status and output.</p></article>
           <article><span class="control-icon">≋</span><h3>Look inside</h3><p>Expand <strong>Activity</strong> for tool calls and <strong>Agent prompts</strong> for recorded instructions, inputs and allowed tools on new runs.</p></article>
-          <article><span class="control-icon">↺</span><h3>Follow the rounds</h3><p>After a revision, open <strong>Round history</strong> to see the question and feedback. Step outputs show the current round.</p></article>
-          <article><span class="control-icon">↓</span><h3>Take it with you</h3><p>Once approved, open <strong>Final answer</strong> and select <strong>Download PDF</strong>. Relevant attributed images may be included.</p></article>
+          <article><span class="control-icon">↺</span><h3>Return to your research</h3><p>Use the workflow sidebar to switch runs while they continue in the background. Collapse it for more space, then select <strong>Show workflows</strong> to reopen it. Needs-review runs come first on the visible active page.</p></article>
+          <article><span class="control-icon">↓</span><h3>Take it with you</h3><p>Once approved, select <strong>Download PDF</strong>. It is generated on demand from the final answer; images in local temporary storage may be included.</p></article>
         </div>
         <div class="temporal-note"><span class="temporal-mark">T</span><p><strong>What’s Temporal?</strong> It orchestrates the steps, tracks progress, and waits for your decision. After starting a run, use <strong>View in Temporal UI</strong> to explore its timeline.</p></div>
       </section>
@@ -142,8 +142,8 @@
           </div>
           <div class="know-grid">
             <article><span>01</span><h3>Check the sources</h3><p>Both research and the source review use Wikipedia. It can be incomplete or outdated, and the second look is not independent verification. Check important claims and citations yourself.</p></article>
-            <article><span>02</span><h3>Keep it appropriate</h3><p>Don’t submit sensitive information. Queries and article titles go to Wikimedia; prompts, feedback and outputs are recorded in Temporal history. Agent prompts can contain this information too.</p></article>
-            <article><span>03</span><h3>Know what persists</h3><p>The local Temporal dev server keeps history in memory. Restarting it deletes runs and their PDF availability. Your browser can reconnect to a run while its history exists.</p></article>
+            <article><span>02</span><h3>Keep it appropriate</h3><p>Don’t submit sensitive information. Queries and article titles go to Wikimedia; prompts, feedback and outputs are recorded in Temporal. Anyone using this local app can discover and open its runs.</p></article>
+            <article><span>03</span><h3>Know what persists</h3><p>The local Temporal dev server keeps history in memory. Restarting it deletes runs and PDF availability; missing runs return you to a new workflow. Unsubmitted drafts last only in this tab until refresh. Temporary images may disappear separately.</p></article>
             <article><span>04</span><h3>Mind your usage</h3><p>Agents use your local Copilot credentials. Each round makes three Copilot requests; approval makes one more. These requests may count toward your allowance.</p></article>
           </div>
           <div class="help-end"><div><p class="eyebrow">READY WHEN YOU ARE</p><h2>What will you<br><em>understand next?</em></h2></div><a class="help-cta" href="/">Go to Research Room <span aria-hidden="true">↗</span></a></div>
