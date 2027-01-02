@@ -140,7 +140,7 @@ Requests must use `127.0.0.1` as the host, and `POST` requests need `Origin: htt
 
 ## Workflows, data and limitations
 
-In the Temporal UI, new runs are `factoryWorkflow` executions with one `stepAgent` activity per agent step. Older runs retain their original workflow and activity names and still replay. Task queue names and the image directory name are unchanged. After upgrading, rebuild and restart `npm run temporal:dev`, which clears in-memory history.
+In the Temporal UI, new runs are `factoryWorkflow` executions with one `stepAgent` activity per agent step. Older runs retain their original workflow and activity names and still replay. The main agent task queue is `agent-flow-v4`; the image directory name is unchanged. After upgrading, rebuild and restart `npm run temporal:dev`, which clears in-memory history.
 
 Test planning uses no tools: agents work only from the text you give them and have no repository, file, shell or web access. It writes a plan; it does not run tests.
 
