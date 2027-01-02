@@ -29,6 +29,11 @@ test("dashboard renders aggregate data and refreshes without overlapping request
     workflows: [{ id: "test-plan", label: "Test planning", count: 3 }],
     timeline: [{ start: "2027-01-01", count: 3 }], timelineUnit: "day", missingStarts: 0,
     medianMs: 90000, durationSample: 2, excludedDurations: 0,
+    cost: {
+      measuredRuns: 2, incompleteRuns: 1, unmeasuredRuns: 1, inputTokens: 100, outputTokens: 20,
+      totals: [{ unit: "AI credits", amount: 1.5, average: 1, averageSample: 1 }],
+      workflows: [{ id: "test-plan", label: "Test planning", unit: "AI credits", amount: 1.5 }],
+    },
   };
   const settle = async () => { await new Promise((resolve) => setTimeout(resolve, 0)); };
   try {
@@ -42,6 +47,9 @@ test("dashboard renders aggregate data and refreshes without overlapping request
     assert.match(document.querySelector("#statuses")!.textContent!, /Completed.*1.*33%/);
     assert.match(document.querySelector("#workflows")!.textContent!, /Test planning.*3/);
     assert.equal(document.querySelector("#duration")!.textContent, "2m");
+    assert.match(document.querySelector("#cost-totals")!.textContent!, /1\.5 AI credits.*1 AI credits on average/);
+    assert.match(document.querySelector("#cost-note")!.textContent!, /1 of them incomplete/);
+    assert.match(document.querySelector("#cost-workflows")!.textContent!, /Test planning1\.5 AI credits/);
     assert.equal(document.querySelector("#timeline li")!.getAttribute("aria-label"), "2027-01-01: 3 runs");
     visible = false;
     now += 60001;

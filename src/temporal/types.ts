@@ -1,4 +1,5 @@
 import type { Step } from "../workflows/types.js";
+import type { Usage } from "../usage.js";
 
 export type StepStatus = "pending" | "running" | "waiting" | "completed" | "failed" | "skipped";
 export type FakeToolName = "fake_outline_lookup" | "fake_quality_checklist";
@@ -33,6 +34,7 @@ export type StepState = {
   output?: string;
   attempt?: number;
   retrying?: boolean;
+  usage?: Usage;
   tools?: { id: string; name: FakeToolName | ResearchToolName; status: "running" | "completed" | "failed"; detail?: string }[];
 };
 export type FlowStep = StepState & { id: string; kind: Step["kind"] };
@@ -46,6 +48,8 @@ export type FlowState = {
     text: string;
   }[];
   steps: FlowStep[];
+  /** Total across all rounds and attempts. Absent until an agent step settles. */
+  usage?: Usage;
 };
 export type FactoryPlan = { workflow: string; stages: Step[][] };
 

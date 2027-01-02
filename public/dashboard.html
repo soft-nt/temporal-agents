@@ -57,6 +57,13 @@
               <ul id="workflows" class="bar-list"></ul>
             </section>
           </div>
+          <section class="dashboard-panel" aria-labelledby="cost-heading">
+            <p class="dashboard-eyebrow">WHAT IT TOOK</p><h2 id="cost-heading">Run cost</h2>
+            <p class="panel-note">As reported by the agent harness, across all rounds and retries. Workflow suggestions are not included.</p>
+            <div id="cost-totals" class="cost-totals"></div>
+            <p id="cost-note" class="panel-note"></p>
+            <ul id="cost-workflows" class="bar-list" aria-label="Cost by workflow"></ul>
+          </section>
           <section class="dashboard-panel duration-panel" aria-labelledby="duration-heading">
             <div><p class="dashboard-eyebrow">FROM START TO FINISH</p><h2 id="duration-heading">Median elapsed time</h2>
               <p class="panel-note">Wall-clock time for finished runs, including time waiting for human review.</p></div>
@@ -64,7 +71,7 @@
           </section>
         </div>
       </div>
-      <p class="dashboard-footnote">Automatically refreshes every minute while visible. The snapshot is best-effort and does not report costs or token usage; Temporal history is erased when its in-memory development server restarts.</p>
+      <p class="dashboard-footnote">Automatically refreshes every minute while visible. The snapshot is best-effort and its cost figures are not a billing statement; Temporal history is erased when its in-memory development server restarts.</p>
     </main>
   </body>
 </html>

@@ -25,6 +25,7 @@ test("isolated Temporal runs preserve research, retries, human decisions and leg
     stop: async () => {},
     async execute(input) {
       calls.push(input);
+      input.onEvent({ type: "usage", inputTokens: 10, outputTokens: 2, cost: { amount: 0.5, unit: "test units" } });
       if (input.prompt.startsWith("Available workflows:")) {
         return JSON.stringify({ workflow: "test-plan", prompt: "Plan login tests", reason: "Testing" });
       }
@@ -286,6 +287,19 @@ test("isolated Temporal runs preserve research, retries, human decisions and leg
 
         const failedSearch = await start("fail-search", "quick-research");
         await assert.rejects(failedSearch.result(), /Workflow execution failed/);
+
+        // Totals cover every round, and failed runs keep what they spent.
+        const cost = (amount: number) => ({ "test units": amount });
+        assert.deepEqual(planResult.usage?.costs, cost(3.5));
+        assert.equal(planResult.usage?.calls, 7);
+        assert.deepEqual(planResult.steps[0].usage?.costs, cost(0.5));
+        assert.deepEqual(quickState.usage, { calls: 3, inputTokens: 30, outputTokens: 6, costs: cost(1.5), unpriced: 0 });
+        assert.deepEqual((await detailOf(failedSearch.workflowId)).flow.usage?.costs, cost(0.5));
+        const { cost: totals } = await (await fetch(`${base}/api/dashboard`)).json() as {
+          cost: { measuredRuns: number; incompleteRuns: number; totals: { amount: number; average: number }[] };
+        };
+        assert.deepEqual([totals.measuredRuns, totals.incompleteRuns, totals.totals[0].amount], [3, 0, 5.5]);
+        assert.equal(totals.totals[0].average, 2.5);
 
         const routed = await post("/api/test-factory/v1/suggestions", { request: "can you test login?" });
         assert.equal((await routed.json() as { suggestion: { workflow: string } }).suggestion.workflow, "test-plan");

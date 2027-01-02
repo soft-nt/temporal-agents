@@ -1,4 +1,5 @@
-import { condition, defineQuery, defineSignal, defineUpdate, proxyActivities, setHandler } from "@temporalio/workflow";
+import { ActivityFailure, ApplicationFailure, condition, defineQuery, defineSignal, defineUpdate, patched, proxyActivities, setHandler, upsertMemo } from "@temporalio/workflow";
+import { addUsage, emptyUsage, isUsage, type Usage } from "../usage.js";
 import type { Activities } from "./activities.js";
 import type { FactoryPlan, FlowState, FlowStep, HumanDecision, ResearchProgress } from "./types.js";
 import type { AgentStep } from "../workflows/types.js";
@@ -72,10 +73,30 @@ export async function factoryWorkflow(request: string, simulateFailure: boolean,
     .map((agent) => ({ label: agent.outputLabel, content: outputs.get(agent.id)! }));
   let revision: { previous: { label: string; content: string }[]; feedback: string } | undefined;
 
+  // The memo is returned with run listings, so the dashboard can total cost without querying each run.
+  function publishUsage() {
+    if (!patched("usage-memo")) return;
+    upsertMemo({ runUsage: {
+      usage: state.usage ?? emptyUsage(),
+      inFlight: state.steps.filter((step) => step.status === "running").length,
+    } });
+  }
+
+  function recordUsage(usage: Usage) {
+    state.usage = addUsage(state.usage ?? emptyUsage(), usage);
+  }
+
+  function failureUsage(error: unknown): Usage {
+    const cause = error instanceof ActivityFailure ? error.cause : undefined;
+    const usage = cause instanceof ApplicationFailure ? cause.details?.[0] : undefined;
+    return isUsage(usage) ? usage : { ...emptyUsage(), unpriced: 1 };
+  }
+
   async function run(spec: AgentStep, stageIndex: number, position: number) {
     const index = state.steps.findIndex((step) => step.id === spec.id);
     state.steps[index] = { ...state.steps[index], status: "running", startedAt: Date.now() };
     const fail = simulateFailure && state.round === 1 && stageIndex === 1 && position === 0;
+    publishUsage();
     try {
       const result = await (fail ? retrying : once).agentStep({
         step: spec,
@@ -88,10 +109,16 @@ export async function factoryWorkflow(request: string, simulateFailure: boolean,
       outputs.set(spec.id, result.content);
       state.steps[index] = {
         ...state.steps[index], status: "completed", completedAt: Date.now(), output: result.content, attempt: result.attempt,
+        ...(result.usage ? { usage: result.usage } : {}),
       };
+      if (result.usage) recordUsage(result.usage);
+      publishUsage();
     } catch (error) {
-      state.steps[index] = { ...state.steps[index], status: "failed", completedAt: Date.now() };
+      const usage = failureUsage(error);
+      state.steps[index] = { ...state.steps[index], status: "failed", completedAt: Date.now(), usage };
       if (spec.requireSearch) state.steps[index].output = "Research failed. Search may be unavailable or rate-limited; check the worker logs.";
+      recordUsage(usage);
+      publishUsage();
       throw error;
     }
   }

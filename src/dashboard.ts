@@ -1,4 +1,5 @@
 import type { aggregateDashboard } from "./dashboard-stats.js";
+import { formatAmount } from "./usage.js";
 
 type Dashboard = ReturnType<typeof aggregateDashboard>;
 const element = (id: string) => document.getElementById(id)!;
@@ -43,7 +44,49 @@ function bars(id: string, rows: { label: string; count: number; status?: string 
   }
 }
 
+function renderCost(cost: Dashboard["cost"]) {
+  element("cost-totals").replaceChildren(...(cost.totals.length ? cost.totals : [undefined]).map((total) => {
+    const item = document.createElement("div");
+    const value = document.createElement("strong");
+    value.className = "duration-value";
+    value.textContent = total ? `${formatAmount(total.amount)} ${total.unit}` : "—";
+    const note = document.createElement("p");
+    note.className = "panel-note";
+    note.textContent = !total ? "No cost has been reported yet."
+      : total.average === null ? "No completed run with a full cost yet."
+        : `${formatAmount(total.average)} ${total.unit} on average over ${total.averageSample} completed run(s).`;
+    item.append(value, note);
+    return item;
+  }));
+  element("cost-note").textContent = `${cost.measuredRuns} run(s) with usage data` +
+    `${cost.incompleteRuns ? `, ${cost.incompleteRuns} of them incomplete (totals are a lower bound)` : ""}; ` +
+    `${cost.unmeasuredRuns} without. ${cost.inputTokens.toLocaleString()} input and ` +
+    `${cost.outputTokens.toLocaleString()} output tokens.`;
+  const largest = new Map<string, number>();
+  for (const { unit, amount } of cost.workflows) largest.set(unit, Math.max(largest.get(unit) ?? 0, amount));
+  element("cost-workflows").replaceChildren(...cost.workflows.map(({ label, unit, amount }) => {
+    const item = document.createElement("li");
+    const heading = document.createElement("div");
+    heading.className = "bar-label";
+    const name = document.createElement("span");
+    name.textContent = label;
+    const value = document.createElement("span");
+    value.textContent = `${formatAmount(amount)} ${unit}`;
+    heading.append(name, value);
+    const track = document.createElement("div");
+    track.className = "bar-track";
+    track.setAttribute("aria-hidden", "true");
+    const fill = document.createElement("div");
+    fill.className = "bar-fill";
+    fill.style.width = `${largest.get(unit) ? amount / largest.get(unit)! * 100 : 0}%`;
+    track.append(fill);
+    item.append(heading, track);
+    return item;
+  }));
+}
+
 function render(data: Dashboard) {
+  renderCost(data.cost);
   for (const id of ["total", "running", "completed", "unsuccessful"] as const) {
     element(id).textContent = data[id].toLocaleString();
   }

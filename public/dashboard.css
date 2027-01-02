@@ -37,6 +37,8 @@
 .timeline-date { padding-top: 8px; color: var(--muted); overflow-wrap: anywhere; }
 .duration-panel { display: flex; justify-content: space-between; gap: 24px; }
 .duration-value { font-size: 2.4rem; white-space: nowrap; }
+.cost-totals { display: flex; flex-wrap: wrap; gap: 16px 48px; margin-top: 18px; }
+.cost-totals strong { white-space: normal; }
 .dashboard-footnote { margin-top: 24px; color: var(--muted); font-size: .875rem; }
 @media (max-width: 760px) {
   .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

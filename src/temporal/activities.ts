@@ -1,4 +1,5 @@
-import { Context } from "@temporalio/activity";
+import { ApplicationFailure, CancelledFailure, Context } from "@temporalio/activity";
+import { addUsage, callUsage, emptyUsage, isUsage, type Usage } from "../usage.js";
 import type { Client } from "@temporalio/client";
 import type { AgentPrompt, FakeToolName, FakeToolRequest, LegacyStepIndex, ResearchProgress, ResearchToolName } from "./types.js";
 import { createWikipediaTools } from "./wikipedia.js";
@@ -43,6 +44,8 @@ type Execution = {
   images: ImageCandidate[];
   progress?: { round: number; step: ResearchProgress["step"] | LegacyStepIndex };
   record?: { round: number; step: AgentPrompt["step"] | LegacyStepIndex };
+  /** Accumulates what the harness reports, including when execution fails. */
+  usage?: Usage;
 };
 
 type AgentInput = {
@@ -78,7 +81,7 @@ export function createActivities(harness: AgentHarness, temporal: Client) {
     });
   }
 
-  async function execute({ name: agentName, instructions, prompt, availableTools, tools, legacy, wikipedia, requireSearch, images, progress, record }: Execution) {
+  async function execute({ name: agentName, instructions, prompt, availableTools, tools, legacy, wikipedia, requireSearch, images, progress, record, usage }: Execution) {
     const info = Context.current().info;
     const attempt = info.attempt;
     const searches = new Set<string>();
@@ -99,7 +102,9 @@ export function createActivities(harness: AgentHarness, temporal: Client) {
     };
     let searched = false;
     let extracted = false;
+    let attemptUsage = emptyUsage();
     const onEvent: Parameters<AgentHarness["execute"]>[0]["onEvent"] = (event) => {
+      if (event.type === "usage") attemptUsage = addUsage(attemptUsage, callUsage(event));
       if (event.type === "tool-start" && (event.name === "web-you-search" || event.name === "web-you-extract" ||
           event.name === "wikipedia_search" || event.name === "wikipedia_read")) {
         const name = event.name;
@@ -123,14 +128,21 @@ export function createActivities(harness: AgentHarness, temporal: Client) {
       await temporal.connection.withDeadline(Date.now() + 2000, () => handle.signal("agentPrompt", promptRecord))
         .catch((error) => console.error("Could not record agent prompt:", error));
     }
-    const response = await executeAgent(harness, {
-      instructions, prompt,
-      tools: [...tools, ...(availableTools.includes("custom:wikipedia_search") ? imageTools(images) : [])],
-      availableTools,
-      legacy,
-      timeoutMs: 120_000,
-      onEvent,
-    });
+    let response: string | undefined;
+    try {
+      response = await executeAgent(harness, {
+        instructions, prompt,
+        tools: [...tools, ...(availableTools.includes("custom:wikipedia_search") ? imageTools(images) : [])],
+        availableTools,
+        legacy,
+        timeoutMs: 120_000,
+        onEvent,
+      });
+    } finally {
+      // An attempt that reported nothing has an unknown cost, not a free one.
+      if (!attemptUsage.calls) attemptUsage.unpriced = 1;
+      if (usage) Object.assign(usage, addUsage(usage, attemptUsage));
+    }
     await Promise.all(pending);
     if (requireSearch && !searched) {
       throw new Error(wikipedia ? "Wikipedia search failed or was not used." : "Web search failed or was not used. Check the You.com service and its rate limit.");
@@ -152,19 +164,33 @@ export function createActivities(harness: AgentHarness, temporal: Client) {
       ...(previous ?? inputs).map(({ label, content }) => `${label}:\n${content}`),
       ...(feedback ? [`Human feedback:\n${feedback}`] : []),
     ].join("\n\n");
-    const { response, searched, extracted, attempt } = await execute({
-      name: step.label,
-      instructions: `${step.instructions}${wikipedia ? wikipediaUsage : ""}`,
-      prompt,
-      availableTools: wikipedia ? ["custom:wikipedia_search", "custom:wikipedia_read"] : [],
-      tools: [],
-      legacy: { kind: "none" },
-      wikipedia,
-      requireSearch: wikipedia && !!step.requireSearch,
-      images,
-      progress: wikipedia ? { round, step: step.id } : undefined,
-    });
-    return { content: formatStepResponse(step, searched, extracted, response, images), attempt };
+    // Earlier failed attempts hand their usage on through heartbeat details.
+    const earlier = Context.current().info.heartbeatDetails;
+    const usage: Usage = isUsage(earlier) ? { ...earlier } : emptyUsage();
+    try {
+      const { response, searched, extracted, attempt } = await execute({
+        name: step.label,
+        instructions: `${step.instructions}${wikipedia ? wikipediaUsage : ""}`,
+        prompt,
+        availableTools: wikipedia ? ["custom:wikipedia_search", "custom:wikipedia_read"] : [],
+        tools: [],
+        legacy: { kind: "none" },
+        wikipedia,
+        requireSearch: wikipedia && !!step.requireSearch,
+        images,
+        progress: wikipedia ? { round, step: step.id } : undefined,
+        usage,
+      });
+      return { content: formatStepResponse(step, searched, extracted, response, images), attempt, usage };
+    } catch (error) {
+      if (error instanceof CancelledFailure) throw error;
+      Context.current().heartbeat(usage);
+      throw ApplicationFailure.create({
+        message: error instanceof Error ? error.message : String(error),
+        cause: error instanceof Error ? error : undefined,
+        details: [usage],
+      });
+    }
   }
 
   async function routeRequest({ request, choices }: { request: string; choices: RouterChoice[] }): Promise<string> {

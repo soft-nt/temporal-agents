@@ -69,7 +69,8 @@ function buildServer(service: RunService, { watchCommand, pollMs = 2000 }: McpOp
 
   server.registerTool("get_run_status", {
     description: "Get what a run is doing or how it ended: step progress, searches and page reads, failure reason, " +
-      `review state, feedback history and links. Only the current round's steps are kept. ${untrusted}`,
+      "review state, feedback history, cost and token usage (run total covers all rounds; unpriced above zero " +
+      `means the cost is a lower bound) and links. Only the current round's steps are kept. ${untrusted}`,
     inputSchema: { runId },
     annotations: readOnly,
   }, (args) => reply(() => service.get(args.runId)));

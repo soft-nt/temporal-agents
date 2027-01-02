@@ -4,6 +4,7 @@ import type { FlowState, FlowStep, HumanDecision } from "./temporal/types.js";
 import { findWorkflow, groups, stepsOf, workflowLabel, workflows } from "./workflows/registry.js";
 import type { Step as StepDefinition, WorkflowDefinition } from "./workflows/types.js";
 import { renderPicker, renderSteps } from "./workflow-view.js";
+import { formatCost } from "./usage.js";
 import {
   createPageState,
   readRun as readBrowserRun,
@@ -35,6 +36,7 @@ const reset = document.querySelector<HTMLButtonElement>("#reset")!;
 const status = document.querySelector<HTMLParagraphElement>("#status")!;
 const sessionLink = document.querySelector<HTMLAnchorElement>("#session-link")!;
 const temporalLink = document.querySelector<HTMLAnchorElement>("#temporal-link")!;
+const runCost = document.querySelector<HTMLElement>("#run-cost")!;
 const roundLabel = document.querySelector<HTMLElement>("#round")!;
 const loopNote = document.querySelector<HTMLElement>("#loop-note")!;
 const roundHistory = document.querySelector<HTMLDetailsElement>("#round-history")!;
@@ -400,6 +402,8 @@ function updateFlow(state: FlowState) {
   if (definition) showWorkflow(definition);
   const labels = { pending: "Not started", running: "Working", waiting: "Your turn", completed: "Done", failed: "Failed", skipped: "Skipped" };
   roundLabel.textContent = `Round ${state.round}`;
+  runCost.hidden = !state.usage;
+  setText(runCost, state.usage ? `Run cost: ${formatCost(state.usage)}` : "");
   const rounds = state.rounds ?? [];
   roundHistory.hidden = rounds.length < 2;
   roundHistoryCount.textContent = `(${rounds.length})`;
@@ -436,7 +440,8 @@ function updateFlow(state: FlowState) {
     for (const element of [stop, chapter]) {
       element.dataset.state = step.status;
       element.dataset.retrying = String(!!step.retrying);
-      setText(element.querySelector<HTMLElement>(".step-status")!, stepLabel);
+      setText(element.querySelector<HTMLElement>(".step-status")!,
+        element === chapter && step.usage ? `${stepLabel} · ${formatCost(step.usage)}` : stepLabel);
     }
     setContent(stop.querySelector<HTMLElement>(".stop-note")!, describeStop(step, definitionSteps[index]));
     chapter.querySelector<HTMLElement>(".chapter-intro")!.hidden = step.status !== "pending" && step.status !== "waiting";

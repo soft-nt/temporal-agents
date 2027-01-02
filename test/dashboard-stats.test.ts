@@ -71,6 +71,37 @@ test("reports a partial scan if a later page is unavailable", async () => {
   assert.equal(stats.medianMs, null);
 });
 
+test("totals cost per unit and workflow, flagging runs whose cost is incomplete", async () => {
+  const usage = (costs: Record<string, number>, unpriced = 0) => ({ calls: 1, inputTokens: 10, outputTokens: 1, costs, unpriced });
+  const { cost } = aggregateDashboard([
+    { status: "COMPLETED", workflow: "test-plan", usage: usage({ "AI credits": 2 }) },
+    { status: "COMPLETED", workflow: "test-plan", usage: usage({ "AI credits": 4 }) },
+    { status: "FAILED", workflow: "quick-research", usage: usage({ "AI credits": 1 }, 1) },
+    { status: "COMPLETED", workflow: "quick-research", usage: usage({ USD: 0.5 }) },
+    { status: "COMPLETED", workflow: "test-plan" },
+  ], false, 0);
+  assert.deepEqual([cost.measuredRuns, cost.incompleteRuns, cost.unmeasuredRuns, cost.inputTokens], [4, 1, 1, 40]);
+  assert.deepEqual(cost.totals, [
+    { unit: "AI credits", amount: 7, average: 3, averageSample: 2 },
+    { unit: "USD", amount: 0.5, average: 0.5, averageSample: 1 },
+  ]);
+  assert.deepEqual(cost.workflows.map(({ id, unit, amount }) => [id, unit, amount]),
+    [["test-plan", "AI credits", 6], ["quick-research", "AI credits", 1], ["quick-research", "USD", 0.5]]);
+
+  // A run that ended while an agent was working is missing that agent's cost.
+  const client = {
+    connection: { withDeadline: (_deadline: number, call: () => unknown) => call() },
+    workflow: { options: { namespace: "memo-test" } },
+    workflowService: {
+      listWorkflowExecutions: async () => ({ executions: [{
+        execution: { workflowId: id(6) }, type: { name: "agentFlowWorkflow" }, status: 5,
+        memo: { fields: { runUsage: defaultPayloadConverter.toPayload({ usage: usage({ USD: 1 }), inFlight: 2 }) } },
+      }] }),
+    },
+  } as unknown as Client;
+  assert.equal((await collectDashboard(client)).cost.incompleteRuns, 1);
+});
+
 test("includes terminal statuses, excludes invalid durations and buckets long histories", () => {
   const stats = aggregateDashboard([
     { status: "COMPLETED", workflow: "test-plan", start: 0, close: 1000 },

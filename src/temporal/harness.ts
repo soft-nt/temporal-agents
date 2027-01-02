@@ -1,3 +1,5 @@
+import type { CallUsage } from "../usage.js";
+
 export type HarnessTool = {
   name: string;
   description: string;
@@ -12,7 +14,9 @@ export type HarnessTool = {
 
 export type HarnessEvent =
   | { type: "tool-start"; callId: string; name: string; arguments: unknown }
-  | { type: "tool-complete"; callId: string; success: boolean };
+  | { type: "tool-complete"; callId: string; success: boolean }
+  /** One per model call. Omit `cost` when the backend does not report one; never send zero for unknown. */
+  | ({ type: "usage" } & CallUsage);
 
 export type HarnessCapability = "youcom" | "restricted-url-fetch";
 

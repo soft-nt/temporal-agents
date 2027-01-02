@@ -44,6 +44,8 @@ export class ExampleHarness implements AgentHarness {
 
 For each tool invocation, emit `tool-start` with its call ID, exact tool name and parsed arguments, then `tool-complete` with the same ID and an accurate success flag. Events must be emitted before `execute` resolves; unique IDs are required within a session. The activities use these events to show progress and determine whether search and article reads succeeded. Merely returning text without reporting successful research causes the research draft to fail. The activity sends prompt and progress records to Temporal and handles Wikipedia limits and image candidates; do not duplicate that logic in the adapter.
 
+Emit one `usage` event per model call, before `execute` resolves or rejects, with that call's `inputTokens`, `outputTokens` and `cost: { amount, unit }`. The amount is what this call cost, not a running session total. Pick a stable, human-readable unit (`AI credits`, `USD`); different units are reported side by side and never converted. Omit any value the backend does not report, and omit `cost` rather than sending zero, so the run is shown as incomplete. An adapter that emits no usage events is reported as unmeasured. Activities total the events across retries and the workflow records them for the run page, API and dashboard; adapters need no other cost logic.
+
 The `legacy` field requests special older-flow functionality. List only fully supported capabilities in `capabilities`:
 
 - `youcom`: expose only the specified You.com search and extract tools, with restricted permission handling and matching `web-you-search` / `web-you-extract` event names.

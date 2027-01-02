@@ -105,6 +105,58 @@ test("registry defaults to Copilot and rejects unknown names; capabilities fail 
   assert.throws(() => executeAgent(harness, request({ legacy: { kind: "restricted-url-fetch", urls: [] } })), /required capability: restricted-url-fetch/);
 });
 
+test("Copilot adapter reports cost in AI credits and omits it when unavailable", async () => {
+  const usage = [
+    { model: "m", inputTokens: 41, outputTokens: 5, copilotUsage: { totalNanoAiu: 330_000 } },
+    { model: "m", inputTokens: 1, aiCreditsStatus: "unavailable", copilotUsage: { totalNanoAiu: 0 } },
+  ];
+  let listener: (event: any) => void = () => {};
+  const client = { createSession: async () => ({
+    on: (callback: typeof listener) => { listener = callback; },
+    sendAndWait: async () => { for (const data of usage) listener({ type: "assistant.usage", data }); },
+    disconnect: async () => {},
+  }) } as unknown as CopilotClient;
+  const events: HarnessEvent[] = [];
+  await new CopilotHarness(client).execute(request({ onEvent: (event) => events.push(event) }));
+  assert.deepEqual(events, [
+    { type: "usage", inputTokens: 41, outputTokens: 5, cost: { amount: 0.00033, unit: "AI credits" } },
+    { type: "usage", inputTokens: 1, outputTokens: undefined },
+  ]);
+});
+
+test("step usage survives failed attempts and never treats unknown cost as free", async () => {
+  let mode: "priced" | "silent" | "fail" = "priced";
+  const harness: AgentHarness = {
+    capabilities: [], start: async () => {}, stop: async () => {},
+    execute: async (input) => {
+      if (mode !== "silent") input.onEvent({ type: "usage", inputTokens: 10, outputTokens: 2, cost: { amount: 0.5, unit: "USD" } });
+      if (mode === "fail") throw new Error("backend failed");
+      return "answer";
+    },
+  };
+  const { agentStep } = createActivities(harness, {} as Client);
+  const input = {
+    step: { id: "draft", kind: "agent", label: "Draft", outputLabel: "Draft", instructions: "x", inputs: [], tools: "none" },
+    request: "test", round: 1, inputs: [],
+  } as unknown as Parameters<typeof agentStep>[0];
+  const env = new MockActivityEnvironment({
+    attempt: 2, heartbeatDetails: { calls: 1, inputTokens: 5, outputTokens: 1, costs: { USD: 0.25 }, unpriced: 0 },
+  });
+  assert.deepEqual((await env.run(agentStep, input)).usage,
+    { calls: 2, inputTokens: 15, outputTokens: 3, costs: { USD: 0.75 }, unpriced: 0 });
+
+  mode = "silent";
+  assert.deepEqual((await new MockActivityEnvironment().run(agentStep, input)).usage,
+    { calls: 0, inputTokens: 0, outputTokens: 0, costs: {}, unpriced: 1 });
+
+  mode = "fail";
+  await assert.rejects(new MockActivityEnvironment().run(agentStep, input), (error: any) => {
+    assert.equal(error.message, "backend failed");
+    assert.deepEqual(error.details, [{ calls: 1, inputTokens: 10, outputTokens: 2, costs: { USD: 0.5 }, unpriced: 0 }]);
+    return true;
+  });
+});
+
 test("legacy research activities request You.com and require a successful search", async () => {
   let successful = true;
   const harness: AgentHarness = {

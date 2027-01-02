@@ -9,6 +9,7 @@ import { historyStatuses, listRuns, readRunMetadata, type HistoryStatus } from "
 import { needsReview, workflowAdapter } from "./workflow-adapters.js";
 import { agentStepIds, findWorkflow, groups, hasReview, stepsOf, workflowCatalog, workflows } from "./workflows/registry.js";
 import type { WorkflowDefinition } from "./workflows/types.js";
+import { emptyUsage, type Usage } from "./usage.js";
 
 export const runStatuses = ["RUNNING", ...historyStatuses] as const;
 /** Ids of the agent steps that produce content, across all workflows. */
@@ -55,6 +56,12 @@ export async function readFlow(client: Client, id: string) {
   }
   if (adapter && description.status.name === "COMPLETED" && !flow) {
     flow = adapter.normalize(await handle.result());
+  }
+  // A run that ended with agents still working never learned what they cost.
+  const inFlight = flow?.steps.filter((step) => step.status === "running").length ?? 0;
+  if (flow && inFlight && description.status.name !== "RUNNING") {
+    const usage = flow.usage ?? emptyUsage();
+    flow = { ...flow, usage: { ...usage, unpriced: usage.unpriced + inFlight } };
   }
   return { handle, description, adapter, flow };
 }
@@ -146,6 +153,7 @@ export function createRunService({ getClient, appUrl, timelineUrl }: RunServiceO
         status: !running && (step.status === "running" || step.status === "waiting") ? "failed" : step.status,
         ...(step.attempt ? { attempt: step.attempt } : {}),
         ...(step.retrying ? { retrying: true } : {}),
+        ...(step.usage ? { usage: step.usage } : {}),
         ...(step.tools?.length ? {
           activity: step.tools.map(({ name, status, detail }) => ({ tool: name, status, ...(detail ? { detail } : {}) })),
         } : {}),
@@ -164,6 +172,7 @@ export function createRunService({ getClient, appUrl, timelineUrl }: RunServiceO
       const progress = flow ? {
         round: flow.round,
         steps,
+        ...(flow.usage ? { usage: flow.usage } : {}),
         feedbackHistory: (flow.rounds ?? []).filter((item) => item.type === "revision")
           .map(({ round, text }) => ({ round, feedback: text })),
         availableContent: flow.steps.filter((step) => step.kind === "agent" && step.status === "completed" && step.output)
@@ -171,7 +180,7 @@ export function createRunService({ getClient, appUrl, timelineUrl }: RunServiceO
       } : { progressUnavailable: "Progress is unavailable. Check that the worker is running." };
       const view: {
         round?: number; steps?: typeof steps; feedbackHistory?: { round: number; feedback: string }[];
-        availableContent?: string[]; progressUnavailable?: string;
+        availableContent?: string[]; progressUnavailable?: string; usage?: Usage;
       } = progress;
       return {
         id: run.id,

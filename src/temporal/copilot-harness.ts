@@ -71,6 +71,13 @@ export class CopilotHarness implements AgentHarness {
           request.onEvent({ type: "tool-start", callId: event.data.toolCallId, name: event.data.toolName, arguments: event.data.arguments });
         } else if (event.type === "tool.execution_complete") {
           request.onEvent({ type: "tool-complete", callId: event.data.toolCallId, success: event.data.success });
+        } else if (event.type === "assistant.usage") {
+          const { inputTokens, outputTokens, copilotUsage, aiCreditsStatus } = event.data;
+          request.onEvent({
+            type: "usage", inputTokens, outputTokens,
+            ...(copilotUsage && aiCreditsStatus !== "unavailable"
+              ? { cost: { amount: copilotUsage.totalNanoAiu / 1e9, unit: "AI credits" } } : {}),
+          });
         }
       });
       return (await session.sendAndWait({ prompt: request.prompt }, request.timeoutMs))?.data.content;

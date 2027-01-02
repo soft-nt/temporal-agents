@@ -1,4 +1,6 @@
+import { defaultPayloadConverter } from "@temporalio/common";
 import type { Client } from "@temporalio/client";
+import { addUsage, emptyUsage, isUsage, type Usage } from "./usage.js";
 import { readRunMetadata } from "./history.js";
 import { supportedWorkflowQuery, workflowAdapter } from "./workflow-adapters.js";
 import { findWorkflow } from "./workflows/registry.js";
@@ -15,7 +17,56 @@ function milliseconds(value: Timestamp): number | undefined {
   return Number.isFinite(result) && Number.isFinite(new Date(result).getTime()) ? result : undefined;
 }
 
-type Entry = { status: string; workflow: string; start?: number; close?: number };
+type Entry = { status: string; workflow: string; start?: number; close?: number; usage?: Usage };
+
+const workflowTitle = (id: string) => findWorkflow(id)?.title ?? (id === "unknown" ? "Unknown" : id);
+
+function runUsage(payload: Parameters<typeof defaultPayloadConverter.fromPayload>[0] | undefined, closed: boolean): Usage | undefined {
+  if (!payload) return undefined;
+  try {
+    const memo = defaultPayloadConverter.fromPayload<{ usage?: unknown; inFlight?: unknown } | null>(payload);
+    if (!isUsage(memo?.usage)) return undefined;
+    const lost = closed && typeof memo.inFlight === "number" ? memo.inFlight : 0;
+    const usage = { ...memo.usage, unpriced: memo.usage.unpriced + lost };
+    return usage.calls || usage.unpriced ? usage : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function aggregateCost(entries: Entry[]) {
+  let usage = emptyUsage();
+  let measuredRuns = 0;
+  let incompleteRuns = 0;
+  const completed = new Map<string, { amount: number; runs: number }>();
+  const byWorkflow = new Map<string, Usage>();
+  for (const entry of entries) {
+    if (!entry.usage) continue;
+    measuredRuns++;
+    if (entry.usage.unpriced) incompleteRuns++;
+    usage = addUsage(usage, entry.usage);
+    byWorkflow.set(entry.workflow, addUsage(byWorkflow.get(entry.workflow) ?? emptyUsage(), entry.usage));
+    if (entry.status !== "COMPLETED" || entry.usage.unpriced) continue;
+    for (const [unit, amount] of Object.entries(entry.usage.costs)) {
+      const total = completed.get(unit) ?? { amount: 0, runs: 0 };
+      completed.set(unit, { amount: total.amount + amount, runs: total.runs + 1 });
+    }
+  }
+  return {
+    measuredRuns,
+    incompleteRuns,
+    unmeasuredRuns: entries.length - measuredRuns,
+    inputTokens: usage.inputTokens,
+    outputTokens: usage.outputTokens,
+    totals: Object.entries(usage.costs).map(([unit, amount]) => {
+      const sample = completed.get(unit);
+      return { unit, amount, average: sample ? sample.amount / sample.runs : null, averageSample: sample?.runs ?? 0 };
+    }),
+    workflows: [...byWorkflow].flatMap(([id, total]) => Object.entries(total.costs).map(([unit, amount]) =>
+      ({ id, label: workflowTitle(id), unit, amount }),
+    )).sort((a, b) => a.unit.localeCompare(b.unit) || b.amount - a.amount),
+  };
+}
 
 function bucketStart(time: number, unit: "day" | "week" | "month"): number {
   const date = new Date(time);
@@ -62,7 +113,7 @@ export function aggregateDashboard(entries: Entry[], partial: boolean, unknownWo
     unsuccessful: [...unsuccessful].reduce((sum, status) => sum + (counts[status] ?? 0), 0),
     statuses: Object.entries(counts).map(([status, count]) => ({ status, count })),
     workflows: Object.entries(workflowCounts).map(([id, count]) => ({
-      id, label: findWorkflow(id)?.title ?? (id === "unknown" ? "Unknown" : id), count,
+      id, label: workflowTitle(id), count,
     })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
     timeline: [...buckets.entries()].sort(([a], [b]) => a - b)
       .map(([start, count]) => ({ start: new Date(start).toISOString().slice(0, 10), count })),
@@ -71,6 +122,7 @@ export function aggregateDashboard(entries: Entry[], partial: boolean, unknownWo
     medianMs,
     durationSample: durations.length,
     excludedDurations,
+    cost: aggregateCost(entries),
   };
 }
 
@@ -125,6 +177,7 @@ export async function collectDashboard(client: Client) {
           status: statuses[execution.status ?? 0] ?? "OTHER",
           start: milliseconds(execution.startTime),
           close: milliseconds(execution.closeTime),
+          usage: runUsage(execution.memo?.fields?.runUsage, terminal.has(statuses[execution.status ?? 0] ?? "OTHER")),
         });
       }));
     }

@@ -228,6 +228,7 @@ summary { cursor: pointer; }
 .flow-head h2 { font-size: 1.75rem; }
 #status { color: var(--muted); font-size: 1.0625rem; }
 #status[data-tone="error"] { color: var(--red); font-weight: 650; }
+.run-cost { color: var(--muted); font-size: 0.9375rem; font-weight: 650; }
 .temporal-link { color: var(--research); font-size: 0.9375rem; font-weight: 650; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .temporal-link:hover { text-decoration-thickness: 2px; }
 
