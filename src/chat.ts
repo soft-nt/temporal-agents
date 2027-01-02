@@ -30,7 +30,9 @@ const stops = Array.from(document.querySelectorAll<HTMLButtonElement>(".stop"));
 const sidebar = document.querySelector<HTMLElement>("#workflow-sidebar")!;
 const sidebarOpen = document.querySelector<HTMLButtonElement>("#sidebar-open")!;
 const sidebarClose = document.querySelector<HTMLButtonElement>("#sidebar-close")!;
+const sidebarBackdrop = document.querySelector<HTMLButtonElement>("#sidebar-backdrop")!;
 const workspace = document.querySelector<HTMLElement>(".workspace")!;
+const workspaceContent = document.querySelector<HTMLElement>(".workspace-content")!;
 const sidebarCollapse = document.querySelector<HTMLButtonElement>("#sidebar-collapse")!;
 const sidebarExpand = document.querySelector<HTMLButtonElement>("#sidebar-expand")!;
 const activeList = document.querySelector<HTMLOListElement>("#active-list")!;
@@ -43,6 +45,12 @@ const activeNext = document.querySelector<HTMLButtonElement>("#active-next")!;
 const historyPrev = document.querySelector<HTMLButtonElement>("#history-prev")!;
 const historyMore = document.querySelector<HTMLButtonElement>("#history-more")!;
 const liveStatus = document.querySelector<HTMLElement>("#live-status")!;
+const activeTab = document.querySelector<HTMLButtonElement>("#active-tab")!;
+const historyTab = document.querySelector<HTMLButtonElement>("#history-tab")!;
+const activePanel = document.querySelector<HTMLElement>("#active-panel")!;
+const historyPanel = document.querySelector<HTMLElement>("#history-panel")!;
+const historySearch = document.querySelector<HTMLInputElement>("#history-search")!;
+const historyFilter = document.querySelector<HTMLSelectElement>("#history-filter")!;
 const stopNotes = stops.map((stop) => stop.querySelector<HTMLElement>(".stop-note")!.textContent!);
 const chapters = Array.from(document.querySelectorAll<HTMLElement>(".chapter"));
 const flowMap = createFlowMap(
@@ -75,6 +83,7 @@ let liveSource: EventSource | undefined;
 let watchedIds = "";
 let fallbackGeneration = 0;
 let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
 function saveRun(run?: SavedRun) {
   try {
@@ -370,7 +379,7 @@ async function responseData<T>(response: Response): Promise<T> {
   return data;
 }
 
-async function monitor(id: string, generation: number) {
+async function monitor(id: string, generation: number, reveal: boolean) {
   let first = true;
   while (true) {
     const progress = await fetch(`/api/agents/${encodeURIComponent(id)}${first ? "?metadata=1" : ""}`);
@@ -415,7 +424,14 @@ async function monitor(id: string, generation: number) {
       temporalLink.href = data.temporalUrl;
       temporalLink.hidden = false;
     }
-    if (data.flow) updateFlow(data.flow);
+    if (data.flow) {
+      updateFlow(data.flow);
+      if (reveal) {
+        reveal = false;
+        if (data.status === "COMPLETED" && data.flow.steps[4]?.output) selectStep(4, true);
+        else if (data.flow.steps[3]?.status === "waiting") selectStep(3, true);
+      }
+    }
     if (data.status === "COMPLETED") {
       if (data.flow?.steps[4]?.output) {
         downloadPdf.href = `/api/agents/${encodeURIComponent(id)}/pdf`;
@@ -437,9 +453,9 @@ async function monitor(id: string, generation: number) {
   }
 }
 
-async function track(id: string, generation: number) {
+async function track(id: string, generation: number, reveal = false) {
   try {
-    await monitor(id, generation);
+    await monitor(id, generation, reveal);
   } catch (error) {
     if (generation === selection) setStatus(`${error instanceof Error ? error.message : "Request failed."} Refresh to reconnect if the workflow is still running.`, "error");
   }
@@ -450,14 +466,27 @@ function rememberDrafts() {
   if (workflowId) feedbackDrafts.set(workflowId, feedback.value);
 }
 
-function setSidebar(open: boolean) {
+function setSidebar(open: boolean, restoreFocus = true) {
   sidebar.dataset.open = String(open);
   sidebarOpen.setAttribute("aria-expanded", String(open));
-  if (open) sidebarClose.focus();
-  else sidebarOpen.focus();
+  sidebarBackdrop.hidden = !open;
+  workspaceContent.inert = open;
+  if (open) {
+    sidebar.setAttribute("role", "dialog");
+    sidebar.setAttribute("aria-modal", "true");
+    sidebar.getBoundingClientRect();
+    sidebarClose.focus();
+    window.requestAnimationFrame?.(() => {
+      if (sidebar.dataset.open === "true" && !sidebar.contains(document.activeElement)) sidebarClose.focus();
+    });
+  } else {
+    sidebar.removeAttribute("role");
+    sidebar.removeAttribute("aria-modal");
+    if (restoreFocus) sidebarOpen.focus();
+  }
 }
 
-function openRun(run: HistoryEntry | SavedRun) {
+function openRun(run: HistoryEntry | SavedRun, reveal = false) {
   rememberDrafts();
   const generation = ++selection;
   workflowId = run.id;
@@ -475,7 +504,7 @@ function openRun(run: HistoryEntry | SavedRun) {
     button.setAttribute("aria-current", String(button.dataset.id === run.id));
   });
   if (sidebar.dataset.open === "true") setSidebar(false);
-  void track(run.id, generation);
+  void track(run.id, generation, reveal);
 }
 
 function renderPage(section: "active" | "history") {
@@ -496,7 +525,8 @@ function renderPage(section: "active" | "history") {
     button.setAttribute("aria-current", String(run.id === workflowId));
     const title = document.createElement("span");
     title.className = "history-title";
-    title.textContent = run.prompt ? run.prompt.slice(0, 100) + (run.prompt.length > 100 ? "…" : "") : "Research question unavailable";
+    title.textContent = run.prompt || "Research question unavailable";
+    if (run.prompt) button.title = run.prompt;
     const meta = document.createElement("span");
     meta.className = "history-meta";
     const summary = summaries.get(run.id);
@@ -506,12 +536,17 @@ function renderPage(section: "active" | "history") {
         summary.attention === "review" ? "Needs review" :
           summary.attention === "working" ? "In progress" :
             summary.status === "RUNNING" ? "Status unavailable" : summary.status.toLowerCase().replaceAll("_", " ");
-    meta.dataset.attention = summary?.attention ?? "unknown";
+    const badge = document.createElement("span");
+    badge.className = "history-badge";
+    badge.dataset.attention = summary?.attention ?? "unknown";
+    badge.dataset.state = summary?.stale || label === "Status unavailable" ? "unavailable" :
+      ["FAILED", "CANCELLED", "TERMINATED", "TIMED_OUT"].includes(run.status) ? "failed" : "normal";
+    badge.textContent = label;
     const date = run.startedAt && !Number.isNaN(Date.parse(run.startedAt))
-      ? ` · ${new Date(run.startedAt).toLocaleDateString()}` : "";
-    meta.textContent = `${run.type === "research" || !run.type ? "Research" : "Workflow"} · ${label}${date}`;
+      ? new Date(run.startedAt).toLocaleDateString() : "";
+    meta.append(badge, document.createTextNode(`${run.type === "research" || !run.type ? "Research" : "Workflow"}${date ? ` · ${date}` : ""}`));
     button.append(title, meta);
-    button.addEventListener("click", () => openRun(run));
+    button.addEventListener("click", () => openRun(run, true));
     item.append(button);
     return item;
   }));
@@ -526,8 +561,13 @@ async function loadPage(section: "active" | "history", quiet = false) {
   const message = section === "active" ? activeMessage : historyMessage;
   if (!quiet) message.textContent = "Loading...";
   try {
-    const query = `?section=${section}&limit=20${page.cursor ? `&token=${encodeURIComponent(page.cursor)}` : ""}`;
-    const data = await responseData<{ entries: HistoryEntry[]; nextPageToken?: string }>(await fetch(`/api/agents${query}`));
+    const params = new URLSearchParams({ section, limit: "20" });
+    if (page.cursor) params.set("token", page.cursor);
+    if (section === "history") {
+      if (historySearch.value.trim()) params.set("q", historySearch.value.trim());
+      if (historyFilter.value) params.set("status", historyFilter.value);
+    }
+    const data = await responseData<{ entries: HistoryEntry[]; nextPageToken?: string; metadataUnavailable?: number }>(await fetch(`/api/agents?${params}`));
     if (generation !== page.generation) return;
     page.entries = data.entries;
     page.next = data.nextPageToken;
@@ -535,8 +575,10 @@ async function loadPage(section: "active" | "history", quiet = false) {
       const current = new Set(page.entries.map((entry) => entry.id));
       for (const id of summaries.keys()) if (!current.has(id)) summaries.delete(id);
     }
-    message.textContent = page.entries.length ? (section === "active" ? "Review first on this page." : "") :
-      page.next ? "No matching runs on this page." : section === "active" ? "No active workflows." : "No history yet.";
+    const missing = data.metadataUnavailable ? " Some questions could not be searched." : "";
+    message.textContent = (page.entries.length ? (section === "active" ? "Review first on this page." : "") :
+      page.next ? "No matches in this page. Select Next to search older runs." :
+        section === "active" ? "No active workflows." : historySearch.value || historyFilter.value ? "No matching history." : "No history yet.") + missing;
     renderPage(section);
     if (section === "active") watchActive();
   } catch (error) {
@@ -626,6 +668,7 @@ function movePage(section: "active" | "history", next: boolean) {
 
 sidebarOpen.addEventListener("click", () => setSidebar(true));
 sidebarClose.addEventListener("click", () => setSidebar(false));
+sidebarBackdrop.addEventListener("click", () => setSidebar(false));
 sidebarCollapse.addEventListener("click", () => {
   workspace.dataset.sidebarCollapsed = "true";
   sidebarCollapse.setAttribute("aria-expanded", "false");
@@ -638,7 +681,64 @@ sidebarExpand.addEventListener("click", () => {
   sidebarExpand.setAttribute("aria-expanded", "true");
   sidebarCollapse.focus();
 });
-sidebar.addEventListener("keydown", (event) => { if (event.key === "Escape" && sidebar.dataset.open === "true") setSidebar(false); });
+window.addEventListener("resize", () => {
+  if (window.innerWidth > 900 && sidebar.dataset.open === "true") setSidebar(false, false);
+});
+document.addEventListener("keydown", (event) => {
+  if (sidebar.dataset.open !== "true") return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    setSidebar(false);
+  } else if (event.key === "Tab") {
+    const focusable = Array.from(sidebar.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href]"))
+      .filter((element) => element.tabIndex >= 0 && !element.closest("[hidden]") && window.getComputedStyle(element).display !== "none");
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (!first || !last) return;
+    if (!sidebar.contains(document.activeElement) || (event.shiftKey && document.activeElement === first)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+});
+function selectSection(section: "active" | "history", focus = false) {
+  const active = section === "active";
+  activeTab.setAttribute("aria-selected", String(active));
+  historyTab.setAttribute("aria-selected", String(!active));
+  activeTab.tabIndex = active ? 0 : -1;
+  historyTab.tabIndex = active ? -1 : 0;
+  activePanel.hidden = !active;
+  historyPanel.hidden = active;
+  if (focus) (active ? activeTab : historyTab).focus();
+}
+activeTab.addEventListener("click", () => selectSection("active"));
+historyTab.addEventListener("click", () => selectSection("history"));
+for (const tab of [activeTab, historyTab]) {
+  tab.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    selectSection(event.key === "Home" ? "active" : event.key === "End" ? "history" :
+      tab === activeTab ? "history" : "active", true);
+  });
+}
+function resetHistorySearch(debounce: boolean) {
+  clearTimeout(searchTimer);
+  const page = pages.history;
+  page.generation++;
+  page.cursor = undefined;
+  page.previous = [];
+  page.next = undefined;
+  page.entries = [];
+  renderPage("history");
+  historyMessage.textContent = "Searching history…";
+  if (debounce) searchTimer = setTimeout(() => { void loadPage("history"); }, 300);
+  else void loadPage("history");
+}
+historySearch.addEventListener("input", () => resetHistorySearch(true));
+historyFilter.addEventListener("change", () => resetHistorySearch(false));
 historyRefresh.addEventListener("click", () => { void loadPage("active"); void loadPage("history"); });
 activeNext.addEventListener("click", () => movePage("active", true));
 activePrev.addEventListener("click", () => movePage("active", false));

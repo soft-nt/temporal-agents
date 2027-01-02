@@ -35,7 +35,13 @@ test("switching runs ignores stale progress and decision responses", async () =>
     DOMPurify: { sanitize: () => document.createDocumentFragment() },
   });
   Object.defineProperty(document, "fonts", { value: { ready: Promise.resolve() } });
-  Object.assign(window, { scrollTo() {}, scrollBy() {} });
+  let reviewScrolls = 0;
+  let finalScrolls = 0;
+  Object.assign(window, { scrollTo() {}, scrollBy() { finalScrolls++; } });
+  window.HTMLElement.prototype.scrollIntoView = function () {
+    if (this.id === "human-controls") reviewScrolls++;
+  };
+  document.querySelector<HTMLElement>("#final-step")!.getBoundingClientRect = () => ({ top: 1000 } as DOMRect);
   const question = document.querySelector<HTMLTextAreaElement>("#message")!;
   const idA = "copilot-v4-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const idB = "copilot-v4-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -51,6 +57,8 @@ test("switching runs ignores stale progress and decision responses", async () =>
   let resolveProgress!: (response: Response) => void;
   let resolveDecision!: (response: Response) => void;
   let aRequests = 0;
+  let resolveSearch!: (response: Response) => void;
+  const searchUrls: string[] = [];
   const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { "Content-Type": "application/json" } });
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
@@ -62,9 +70,14 @@ test("switching runs ignores stale progress and decision responses", async () =>
       if (url.includes("&token=")) return json({ entries: [{ id: idC, prompt: "Question C", status: "RUNNING" }] });
       return json({ entries: [{ id: idA, prompt: "Question A", status: "RUNNING" }], nextPageToken: "page2" });
     }
-    if (url.startsWith("/api/agents?section=history")) return json({ entries: [
-      { id: idB, prompt: "Question B", status: "COMPLETED" },
-    ] });
+    if (url.startsWith("/api/agents?section=history")) {
+      if (url.includes("&q=") || url.includes("&status=")) {
+        searchUrls.push(url);
+        if (url.includes("q=old")) return new Promise<Response>((resolve) => { resolveSearch = resolve; });
+        return json({ entries: [], nextPageToken: "older", metadataUnavailable: 1 });
+      }
+      return json({ entries: [{ id: idB, prompt: "Question B", status: "COMPLETED" }] });
+    }
     if (url.includes("/decision")) return new Promise<Response>((resolve) => { resolveDecision = resolve; });
     if (url.includes(idA)) {
       aRequests++;
@@ -104,6 +117,7 @@ test("switching runs ignores stale progress and decision responses", async () =>
   await until(() => aRequests === 1);
   b.click();
   await until(() => document.querySelector("#status")!.textContent!.includes("final answer"));
+  assert.ok(finalScrolls > 0, "explicitly selecting a completed run reveals the answer");
   resolveProgress(json({ status: "RUNNING", prompt: "Question A", flow: waiting }));
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(question.value, "Question B");
@@ -112,6 +126,7 @@ test("switching runs ignores stale progress and decision responses", async () =>
 
   a.click();
   await until(() => !document.querySelector<HTMLElement>("#human-controls")!.hidden);
+  assert.ok(reviewScrolls > 0, "explicitly selecting a waiting run reveals its review controls");
   const feedback = document.querySelector<HTMLTextAreaElement>("#feedback")!;
   feedback.value = "Keep this feedback";
   b.click();
@@ -139,8 +154,11 @@ test("switching runs ignores stale progress and decision responses", async () =>
   assert.equal(question.value, "Unsent question");
   document.querySelector<HTMLButtonElement>("#sidebar-open")!.click();
   assert.equal(document.querySelector("#sidebar-open")!.getAttribute("aria-expanded"), "true");
-  document.querySelector("#workflow-sidebar")!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+  assert.equal(document.querySelector<HTMLElement>(".workspace-content")!.inert, true);
+  assert.equal(document.activeElement, document.querySelector("#sidebar-close"));
+  document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   assert.equal(document.querySelector("#sidebar-open")!.getAttribute("aria-expanded"), "false");
+  assert.equal(document.querySelector<HTMLElement>(".workspace-content")!.inert, false);
   question.value = "Question C";
   document.querySelector<HTMLFormElement>("#workflow-form")!.dispatchEvent(new window.Event("submit", { cancelable: true }));
   await until(() => question.value === "Question C" && !document.querySelector<HTMLElement>("#human-controls")!.hidden);
@@ -157,6 +175,26 @@ test("switching runs ignores stale progress and decision responses", async () =>
   assert.match(document.querySelector("#live-status")!.textContent!, /Reconnecting/);
   reconnected.onopen?.();
   assert.equal(document.querySelector("#live-status")!.textContent, "Live updates");
+  const activeTab = document.querySelector<HTMLButtonElement>("#active-tab")!;
+  const historyTab = document.querySelector<HTMLButtonElement>("#history-tab")!;
+  activeTab.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  assert.equal(historyTab.getAttribute("aria-selected"), "true");
+  assert.equal(document.querySelector<HTMLElement>("#active-panel")!.hidden, true);
+  assert.equal(document.activeElement, historyTab);
+  const search = document.querySelector<HTMLInputElement>("#history-search")!;
+  search.value = "old";
+  search.dispatchEvent(new window.Event("input", { bubbles: true }));
+  await until(() => typeof resolveSearch === "function");
+  search.value = "new";
+  search.dispatchEvent(new window.Event("input", { bubbles: true }));
+  resolveSearch(json({ entries: [{ id: idB, prompt: "Stale result", status: "COMPLETED" }] }));
+  await until(() => searchUrls.some((url) => url.includes("q=new")));
+  await until(() => document.querySelector("#history-message")!.textContent!.includes("Select Next"));
+  assert.doesNotMatch(document.querySelector("#history-list")!.textContent!, /Stale result/);
+  assert.match(document.querySelector("#history-message")!.textContent!, /could not be searched/);
+  document.querySelector<HTMLSelectElement>("#history-filter")!.value = "FAILED";
+  document.querySelector<HTMLSelectElement>("#history-filter")!.dispatchEvent(new window.Event("change", { bubbles: true }));
+  await until(() => searchUrls.some((url) => url.includes("q=new") && url.includes("status=FAILED")));
   reconnected.close();
   window.close();
 });

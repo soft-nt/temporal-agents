@@ -25,8 +25,11 @@
           <span id="live-status" role="status" aria-live="polite">Connecting...</span>
           <button id="history-refresh" class="text-button" type="button">Refresh</button>
         </div>
-        <section class="sidebar-section" aria-labelledby="active-heading">
-          <h3 id="active-heading">Active</h3>
+        <div class="sidebar-tabs" role="tablist" aria-label="Workflow lists">
+          <button id="active-tab" type="button" role="tab" aria-selected="true" aria-controls="active-panel">Active</button>
+          <button id="history-tab" type="button" role="tab" aria-selected="false" aria-controls="history-panel" tabindex="-1">History</button>
+        </div>
+        <section id="active-panel" class="sidebar-section" role="tabpanel" aria-labelledby="active-tab">
           <p id="active-message" class="sidebar-message" role="status"></p>
           <ol id="active-list" class="history-list"></ol>
           <div class="page-controls">
@@ -34,8 +37,18 @@
             <button id="active-next" class="text-button" type="button" hidden>Next</button>
           </div>
         </section>
-        <section class="sidebar-section" aria-labelledby="history-heading">
-          <h3 id="history-heading">History</h3>
+        <section id="history-panel" class="sidebar-section" role="tabpanel" aria-labelledby="history-tab" hidden>
+          <label class="sr-only" for="history-search">Search history questions</label>
+          <input id="history-search" class="history-search" type="search" maxlength="200" placeholder="Search questions">
+          <label class="sr-only" for="history-filter">Filter history by status</label>
+          <select id="history-filter" class="history-filter">
+            <option value="">All statuses</option>
+            <option value="COMPLETED">Completed</option>
+            <option value="FAILED">Failed</option>
+            <option value="CANCELLED">Cancelled</option>
+            <option value="TERMINATED">Terminated</option>
+            <option value="TIMED_OUT">Timed out</option>
+          </select>
           <p id="history-message" class="sidebar-message" role="status"></p>
           <ol id="history-list" class="history-list"></ol>
           <div class="page-controls">
@@ -44,6 +57,7 @@
           </div>
         </section>
       </aside>
+      <button id="sidebar-backdrop" class="sidebar-backdrop" type="button" tabindex="-1" aria-label="Close workflow navigation" hidden></button>
       <div class="workspace-content">
     <header class="masthead wrap">
       <button id="sidebar-open" class="sidebar-open text-button" type="button" aria-controls="workflow-sidebar" aria-expanded="false">Workflows</button>

@@ -158,6 +158,14 @@ test("isolated Temporal runs preserve research, retries, human decisions and leg
         assert.deepEqual(active.entries.map((entry) => entry.id), [second.workflowId]);
         const history = await (await fetch(`${base}/api/agents?section=history`)).json() as { entries: { id: string }[] };
         assert.deepEqual(history.entries.map((entry) => entry.id), [first.workflowId, failed.workflowId]);
+        const search = await (await fetch(`${base}/api/agents?section=history&limit=1&q=FAIL`)).json() as { entries: { id: string }[] };
+        assert.deepEqual(search.entries.map((entry) => entry.id), [failed.workflowId]);
+        const filtered = await (await fetch(`${base}/api/agents?section=history&status=COMPLETED&q=research`)).json() as { entries: { id: string }[] };
+        assert.deepEqual(filtered.entries.map((entry) => entry.id), [first.workflowId]);
+        const failures = await (await fetch(`${base}/api/agents?section=history&status=FAILED`)).json() as { entries: { id: string }[] };
+        assert.deepEqual(failures.entries.map((entry) => entry.id), [failed.workflowId]);
+        assert.equal((await fetch(`${base}/api/agents?section=history&status=Running`)).status, 400);
+        assert.equal((await fetch(`${base}/api/agents?section=active&q=research`)).status, 400);
         assert.equal((await fetch(`${base}/api/agents?limit=0`)).status, 400);
         assert.equal((await fetch(`${base}/api/agents?token=bad!`)).status, 400);
         const detail = await (await fetch(`${base}/api/agents/${second.workflowId}?metadata=1`)).json() as { prompt: string; flow: FlowState };

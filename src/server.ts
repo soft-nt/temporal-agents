@@ -10,7 +10,7 @@ import type { FlowState, HumanDecision } from "./temporal/types.js";
 import { taskQueue, temporalAddress } from "./temporal/config.js";
 import { createSummaryPdf } from "./pdf.js";
 import { cleanupImageStores, readStoredImage, validWorkflowId } from "./image-store.js";
-import { listRuns, readRunMetadata } from "./history.js";
+import { historyStatuses, listRuns, readRunMetadata, type HistoryStatus } from "./history.js";
 import { LiveMonitor } from "./live-monitor.js";
 
 const port = Number(process.env.PORT ?? 3000);
@@ -116,15 +116,19 @@ app.get("/api/agents", async (req, res) => {
   const size = req.query.limit === undefined ? 20 : Number(req.query.limit);
   const token = req.query.token;
   const section = req.query.section;
+  const search = req.query.q;
+  const status = req.query.status;
   if (!Number.isInteger(size) || size < 1 || size > 50 ||
       (section !== undefined && section !== "active" && section !== "history") ||
+      (search !== undefined && (typeof search !== "string" || search.length > 200 || section !== "history")) ||
+      (status !== undefined && (typeof status !== "string" || !historyStatuses.includes(status as HistoryStatus) || section !== "history")) ||
       (token !== undefined && (typeof token !== "string" || token.length > 4096 || !/^[A-Za-z0-9_-]+$/.test(token) ||
         Buffer.from(token, "base64url").toString("base64url") !== token))) {
     res.status(400).json({ error: "Invalid history page." });
     return;
   }
   try {
-    const page = await withTemporal((client) => listRuns(client, size, token ? Buffer.from(token as string, "base64url") : undefined, section));
+    const page = await withTemporal((client) => listRuns(client, size, token ? Buffer.from(token as string, "base64url") : undefined, section, search, status as HistoryStatus | undefined));
     res.json(page);
   } catch (error) {
     if (token && typeof error === "object" && error !== null && "code" in error && error.code === 3) {
