@@ -73,6 +73,14 @@ summary { cursor: pointer; }
 .text-button { min-height: 44px; white-space: nowrap; font-weight: 650; text-decoration: underline; text-decoration-color: var(--rule); text-decoration-thickness: 2px; text-underline-offset: 5px; }
 .masthead-actions a.text-button { display: inline-flex; align-items: center; color: inherit; }
 .text-button:hover:not(:disabled) { text-decoration-color: currentColor; }
+.help-menu { position: relative; }
+.help-menu > summary { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
+.help-menu > summary::-webkit-details-marker { display: none; }
+.help-menu > summary::after { width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; content: ""; transform: translateY(-2px) rotate(45deg); }
+.help-menu[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.help-menu-items { position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; min-width: 180px; padding: 6px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); box-shadow: 0 8px 24px #15213b1f; }
+.help-menu-items a { display: flex; align-items: center; min-height: 44px; padding: 8px 12px; border-radius: 5px; color: inherit; font-weight: 650; text-decoration: none; white-space: nowrap; }
+.help-menu-items a:hover, .help-menu-items a:focus-visible { background: #f5f8fc; }
 
 .workspace { display: grid; grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "header header" "sidebar content"; min-height: 100vh; }
 .workspace-masthead { grid-area: header; padding-inline: 20px 40px; border-bottom: 1px solid var(--rule); }

@@ -15,7 +15,13 @@
         Test Factory
       </a>
       <nav class="masthead-actions" aria-label="Main navigation">
-        <a class="text-button" href="/help.html">How it works</a>
+        <details class="help-menu">
+          <summary class="text-button">Help</summary>
+          <div class="help-menu-items">
+            <a href="/help/how-it-works/">How it works</a>
+            <a href="/help/mcp/">MCP</a>
+          </div>
+        </details>
         <a class="text-button" href="/">Back to the factory</a>
       </nav>
     </header>
@@ -58,7 +64,7 @@
           </section>
         </div>
       </div>
-      <p class="dashboard-footnote">Automatically refreshes every minute while visible. Statistics are a best-effort snapshot; Temporal history is erased when its in-memory development server restarts.</p>
+      <p class="dashboard-footnote">Automatically refreshes every minute while visible. The snapshot is best-effort and does not report costs or token usage; Temporal history is erased when its in-memory development server restarts.</p>
     </main>
   </body>
 </html>

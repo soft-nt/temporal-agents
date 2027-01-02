@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Use it with MCP — Test Factory</title>
+    <title>MCP setup — Test Factory</title>
     <link rel="preload" href="/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/fonts/literata-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/style.css">
@@ -16,7 +16,14 @@
         Test Factory
       </a>
       <nav class="masthead-actions" aria-label="Main navigation">
-        <a class="text-button" href="/help.html">How it works</a>
+        <details class="help-menu">
+          <summary class="text-button">Help</summary>
+          <div class="help-menu-items">
+            <a href="/help/how-it-works/">How it works</a>
+            <a href="/help/mcp/">MCP</a>
+          </div>
+        </details>
+        <a class="text-button" href="/dashboard.html">Dashboard</a>
         <a class="text-button" href="/">Back to the factory</a>
       </nav>
     </header>
@@ -48,8 +55,9 @@
         <ol class="mcp-steps">
           <li>
             <h3>Start the app</h3>
-            <p>Build once, then keep these two commands running in separate terminals. After updating the code, build and restart them.</p>
-            <pre><code>npm run build
+            <p>Install and build once, then keep the Temporal worker and web app running in separate terminals. After updating the code, rebuild and restart both processes.</p>
+            <pre><code>npm install
+npm run build
 npm run temporal:dev
 npm run dev</code></pre>
           </li>
@@ -135,7 +143,7 @@ mkdir -p ~/.claude/skills &amp;&amp; cp -r .agents/skills/test-factory ~/.claude
             <article><span>03</span><h3>Your data</h3><p>Questions and results your assistant reads are handled by it and its model provider. Anyone using this local app can see its runs. Restarting Temporal deletes them.</p></article>
             <article><span>04</span><h3>Not connecting?</h3><p>Check that both processes are running the latest build. After restarting the web app, reconnect the server or start a new assistant session.</p></article>
           </div>
-          <div class="help-end"><div><p class="eyebrow">WANT THE BIGGER PICTURE?</p><h2>See how the<br><em>factory works.</em></h2></div><a class="help-cta" href="/help.html">How it works <span aria-hidden="true">↗</span></a></div>
+          <div class="help-end"><div><p class="eyebrow">WANT THE BIGGER PICTURE?</p><h2>See how the<br><em>factory works.</em></h2></div><a class="help-cta" href="/help/how-it-works/">How it works <span aria-hidden="true">↗</span></a></div>
         </div>
       </section>
     </main>

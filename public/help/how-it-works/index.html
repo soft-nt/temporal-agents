@@ -17,7 +17,13 @@
       </a>
       <nav class="masthead-actions" aria-label="Main navigation">
         <a class="text-button" href="/dashboard.html">Dashboard</a>
-        <a class="text-button" href="/mcp.html">MCP</a>
+        <details class="help-menu">
+          <summary class="text-button">Help</summary>
+          <div class="help-menu-items">
+            <a href="/help/how-it-works/">How it works</a>
+            <a href="/help/mcp/">MCP</a>
+          </div>
+        </details>
         <a class="text-button" href="/">Back to the factory</a>
       </nav>
     </header>
@@ -53,35 +59,35 @@
       <section id="journey" class="help-section wrap">
         <div class="section-heading">
           <div><p class="eyebrow">01 / THE JOURNEY</p><h2>From curious to<br><em>considered.</em></h2></div>
-          <p>In <strong>Research</strong>, <strong>Quick research</strong> runs Research → Quality → Final answer on its own, and the journey below shows <strong>Research with review</strong>. In <strong>Testing</strong>, <strong>Test planning</strong> follows the same shape: Draft plan → Coverage and Risk reviews → your decision → Final plan. To choose, click <strong>Suggest a workflow</strong> and confirm or edit what the router agent proposes, or pick from the grouped list; expand <strong>Details</strong> to learn what each workflow does. In <strong>Research with review</strong>, you can also simulate a review-step failure to see retry behavior. Nothing starts until you confirm.</p>
+          <p>Start with a goal, then choose a workflow or ask the router agent to recommend one. Each workflow defines its own ordered stages; steps in a stage can run in parallel. Some workflows finish automatically, while others pause for your review and can repeat from the first stage with your feedback. The catalog currently includes research and test planning; expand <strong>Details</strong> to see what each workflow does and which tools it uses. Confirm or edit a suggestion before starting. The demo option in <strong>Research with review</strong> can also simulate a review-step failure and retry.</p>
         </div>
         <div class="journey">
-          <div class="journey-step question-step"><span class="journey-num">01</span><div class="journey-symbol">?</div><h3>Ask a question</h3><p>Give the team a clear, focused topic to explore.</p></div>
+          <div class="journey-step question-step"><span class="journey-num">01</span><div class="journey-symbol">?</div><h3>Describe a goal</h3><p>Tell the team what you want to explore, plan or produce.</p></div>
           <div class="journey-arrow" aria-hidden="true">→</div>
-          <div class="journey-step research-step"><span class="journey-num">02</span><div class="journey-symbol">Q</div><h3>Research &amp; draft</h3><p>An agent searches Wikipedia and writes a cited first draft.</p></div>
+          <div class="journey-step research-step"><span class="journey-num">02</span><div class="journey-symbol">↗</div><h3>Choose &amp; start</h3><p>Pick a workflow or confirm the router’s suggestion.</p></div>
           <div class="journey-arrow" aria-hidden="true">→</div>
-          <div class="journey-step review-step"><span class="journey-num">03</span><div class="review-symbols"><span>¶</span><span>[1]</span></div><h3>Two reviews</h3><p>Quality and Sources review the draft at the same time.</p><span class="small-tag">IN PARALLEL</span></div>
+          <div class="journey-step review-step"><span class="journey-num">03</span><div class="review-symbols"><span>01</span><span>02</span></div><h3>Run the stages</h3><p>Agents do workflow-specific work; steps in a stage may run together.</p><span class="small-tag">IN ORDER · IN PARALLEL</span></div>
           <div class="journey-arrow" aria-hidden="true">→</div>
-          <div class="journey-step you-step"><span class="journey-num">04</span><div class="journey-symbol">You</div><h3>Make the call</h3><p>Approve the draft, or send feedback for another round.</p></div>
+          <div class="journey-step you-step"><span class="journey-num">04</span><div class="journey-symbol">You</div><h3>Review, if included</h3><p>Some workflows pause for approval or feedback; others finish without a pause.</p></div>
           <div class="journey-arrow" aria-hidden="true">→</div>
-          <div class="journey-step final-step"><span class="journey-num">05</span><div class="journey-symbol">A</div><h3>Final answer</h3><p>After approval, an agent prepares an answer you can download as a PDF.</p></div>
+          <div class="journey-step final-step"><span class="journey-num">05</span><div class="journey-symbol">✓</div><h3>Get the result</h3><p>The workflow’s final step produces an answer or plan you can download as a PDF.</p></div>
         </div>
-        <div class="revision-strip"><span aria-hidden="true">↺</span><p><strong>Not quite there?</strong> Request a revision and the team returns to research with your feedback. You can repeat this loop.</p></div>
+        <div class="revision-strip"><span aria-hidden="true">↺</span><p><strong>Not quite there?</strong> In workflows with review, request a revision to start another round from the first stage. The agents receive your feedback and the previous round’s outputs as context.</p></div>
       </section>
 
       <section id="agents" class="agents-section">
         <div class="wrap help-section">
           <div class="section-heading">
             <div><p class="eyebrow">02 / THE TEAM</p><h2>Different roles.<br><em>One shared goal.</em></h2></div>
-            <p>Each Copilot agent gets a specific assignment; these are the research team. Test planning has its own planner, coverage reviewer, risk reviewer and synthesizer. Test-planning agents use no tools and see only the text you provide: no repository, files or web, and no tests are run. Select a step in the app’s diagram to see its work and status.</p>
+            <p>Each workflow assigns agents specific jobs and inputs. These are examples of common roles, not a fixed team in every run: test planning uses coverage and risk reviewers, while research workflows use quality and may include a source review. Test-planning agents use no tools and work only from the text you provide; they do not access a repository, files or the web, and they do not run tests. Select a step in the app’s diagram to see its work and status.</p>
           </div>
           <div class="agent-grid">
-            <article class="agent-card agent-research"><div class="card-top"><span class="agent-disc">Q</span><span>THE EXPLORER / 01</span></div><h3>Research</h3><p>Finds and reads relevant English Wikipedia articles, then turns the material into a cited draft.</p><div class="card-foot">SEARCH <span>→</span> READ <span>→</span> DRAFT</div></article>
-            <article class="agent-card agent-quality"><div class="card-top"><span class="agent-disc">¶</span><span>THE EDITOR / 02</span></div><h3>Quality</h3><p>Reviews the draft for clarity, completeness and balance, and suggests improvements.</p><div class="card-foot">CLARITY <span>·</span> COVERAGE <span>·</span> BALANCE</div></article>
-            <article class="agent-card agent-sources"><div class="card-top"><span class="agent-disc">[1]</span><span>THE SECOND LOOK / 03</span></div><h3>Sources</h3><p>Only in Research with review: looks up claims again using Wikipedia. This is not independent verification.</p><div class="card-foot">CLAIMS <span>·</span> CITATIONS <span>·</span> GAPS</div></article>
-            <article class="agent-card agent-final"><div class="card-top"><span class="agent-disc">A</span><span>THE SYNTHESIZER / 04</span></div><h3>Final answer</h3><p>Combines the draft and available reviews into a downloadable answer. Quick research finishes automatically.</p><div class="card-foot">DRAFT <span>+</span> REVIEWS <span>→</span> ANSWER</div></article>
+            <article class="agent-card agent-research"><div class="card-top"><span class="agent-disc">01</span><span>THE STARTING POINT</span></div><h3>Planner or drafter</h3><p>Turns your request into a first plan or draft. Research workflows search Wikipedia; test planning works from your description alone.</p><div class="card-foot">REQUEST <span>→</span> PLAN <span>/</span> DRAFT</div></article>
+            <article class="agent-card agent-quality"><div class="card-top"><span class="agent-disc">¶</span><span>THE REVIEWERS</span></div><h3>Quality, coverage &amp; risk</h3><p>Checks the work against the workflow’s goals. Multiple reviewers can examine the same draft in parallel.</p><div class="card-foot">CLARITY <span>·</span> COVERAGE <span>·</span> RISK</div></article>
+            <article class="agent-card agent-sources"><div class="card-top"><span class="agent-disc">[1]</span><span>AN OPTIONAL ROLE</span></div><h3>Source review</h3><p>Research with review adds a Wikipedia-based look at claims and citations. It is not independent verification.</p><div class="card-foot">CLAIMS <span>·</span> CITATIONS <span>·</span> GAPS</div></article>
+            <article class="agent-card agent-final"><div class="card-top"><span class="agent-disc">✓</span><span>THE FINAL STEP</span></div><h3>Synthesis</h3><p>Combines the inputs defined by the workflow into its final result, such as a research answer or test plan.</p><div class="card-foot">DRAFT <span>+</span> REVIEWS <span>→</span> RESULT</div></article>
           </div>
-          <div class="human-banner"><span class="human-disc">You</span><div><p class="eyebrow">THE MOST IMPORTANT ROLE</p><h3>The human in the loop.</h3><p>Research with review and Test planning wait for your decision. For Research with review, read the draft and both the Quality and Sources reviews; for Test planning, read the draft and both reviews. Then approve or explain what needs to change. Quick research does not pause.</p></div><span class="human-arrow" aria-hidden="true">↗</span></div>
+          <div class="human-banner"><span class="human-disc">You</span><div><p class="eyebrow">THE MOST IMPORTANT ROLE</p><h3>The human in the loop.</h3><p>Workflows with a review step—Research with review and Test planning in the current catalog—wait for your decision. Read the draft and reviews, then approve or explain what should change. Quick research has no review step and finishes automatically.</p></div><span class="human-arrow" aria-hidden="true">↗</span></div>
         </div>
       </section>
 
@@ -89,7 +95,7 @@
         <div class="wrap help-section">
           <div class="section-heading">
             <div><p class="eyebrow">03 / UNDER THE HOOD</p><h2>One factory.<br><em>Many moving parts.</em></h2></div>
-            <p>The interface runs locally, while the worker uses a configurable agent harness and calls Wikipedia. Copilot is the only harness currently included. Temporal coordinates the work in between.</p>
+            <p>The browser and web server run locally. Temporal coordinates and records workflow runs, while a worker executes the router and agent steps. The included Copilot harness runs each step with the tools defined for it; only research steps currently use Wikipedia.</p>
           </div>
           <div class="architecture-map">
             <div class="architecture-map-head"><span>THE SYSTEM AT A GLANCE</span><span><i></i> YOUR MACHINE &nbsp;&nbsp; <i></i> EXTERNAL SERVICES</span></div>
@@ -111,7 +117,7 @@
               <div class="architecture-outside">
                 <p class="branch-label">WORKER CALLS OUT TO</p>
                 <div class="external-grid">
-                  <article><span class="external-icon">✳</span><div><h3>GitHub Copilot</h3><p>Agent sessions use your local credentials to generate drafts and reviews.</p></div></article>
+                  <article><span class="external-icon">✳</span><div><h3>GitHub Copilot</h3><p>Agent sessions use your local credentials to carry out workflow steps.</p></div></article>
                   <article><span class="external-icon">W</span><div><h3>Wikipedia</h3><p>Research workflows only: queries and article titles leave your machine.</p></div></article>
                 </div>
               </div>
@@ -135,11 +141,11 @@
           <article><span class="control-icon">↗</span><h3>Explore a step</h3><p>Select a step on the diagram to see its status and output. Elapsed time appears with the step’s status while it runs or waits; review steps show time waiting for your decision. The diagram shows the steps of the chosen workflow.</p></article>
           <article><span class="control-icon">≋</span><h3>Look inside</h3><p>Expand <strong>Activity</strong> for tool calls and <strong>Agent prompts</strong> for recorded instructions, inputs and allowed tools on new runs.</p></article>
           <article><span class="control-icon">↺</span><h3>Return to your runs</h3><p>Use the sidebar's <strong>Active</strong> and <strong>History</strong> tabs to switch runs while they continue in the background. Select <strong>Share this session</strong> to bookmark or share its direct link. Search history by question or filter by status; select Next to scan older runs, even if a page has no matches. A warning means some questions could not be searched. Use the sidebar icon next to Test Factory to hide or reopen the sidebar. Needs-review runs come first on the visible active page.</p></article>
-          <article><span class="control-icon">↓</span><h3>Take it with you</h3><p>When the final answer is ready, select <strong>Download PDF</strong>. It is generated on demand; images in local temporary storage may be included.</p></article>
+          <article><span class="control-icon">↓</span><h3>Take it with you</h3><p>When the final result is ready, select <strong>Download PDF</strong>. It is generated on demand; research images in local temporary storage may be included when available.</p></article>
         </div>
         <div class="temporal-note"><span class="temporal-mark">T</span><p><strong>What’s Temporal?</strong> It orchestrates the steps and tracks progress, and holds a run while it waits for your decision. Use <strong>View in Temporal UI</strong> to explore a run’s timeline.</p></div>
-        <div class="temporal-note"><span class="temporal-mark">D</span><p><strong>See the bigger picture.</strong> The <a href="/dashboard.html">dashboard</a> charts retained runs by start date, status and workflow. Median elapsed time covers finished runs, including time waiting for your review. It refreshes every minute while visible and flags incomplete results. The snapshot is shared locally, may change while runs are active, and disappears when the in-memory Temporal server restarts.</p></div>
-        <div class="temporal-note"><span class="temporal-mark">M</span><p><strong>Prefer your assistant?</strong> An MCP client on this machine can choose and start a workflow, report progress, answer questions about runs and link back here. It asks you to confirm before approving or revising; if it cannot, decide here. That prompt guards against accidental decisions and is not a security control. Results it reads are handled by that assistant and its model provider.</p></div>
+        <div class="temporal-note"><span class="temporal-mark">D</span><p><strong>See the bigger picture.</strong> The <a href="/dashboard.html">dashboard</a> charts retained runs by start date, status and workflow. Median elapsed time covers finished runs, including time waiting for your review. It refreshes every minute while visible and flags incomplete results. The snapshot is shared locally, may change while runs are active, does not report costs or token usage, and disappears when the in-memory Temporal server restarts.</p></div>
+        <div class="temporal-note"><span class="temporal-mark">M</span><p><strong>Prefer your assistant?</strong> An MCP client on this machine can choose and start a workflow, report progress, answer questions about runs and link back here. It asks you to confirm before approving or revising; if it cannot, decide here. That prompt guards against accidental decisions and is not a security control. Results it reads are handled by that assistant and its model provider. Agent prompts are not exposed through MCP.</p></div>
       </section>
 
       <section id="good-to-know" class="know-section">
@@ -149,10 +155,10 @@
             <p>A few things to keep in mind when working with agents and sources.</p>
           </div>
           <div class="know-grid">
-            <article><span>01</span><h3>Check the results</h3><p>Research uses Wikipedia, which can be incomplete or outdated. Quick research has no separate factual review; the other flow's Wikipedia-based second look is not independent verification. A test plan comes only from your description and no tests are run. Check important points yourself.</p></article>
+            <article><span>01</span><h3>Check the results</h3><p>Outputs are agent-generated, not ground truth. Research uses Wikipedia, which can be incomplete or outdated; its optional source review is not independent verification. Test plans rely only on your description and no tests are run. Verify important claims and adapt plans to your needs.</p></article>
             <article><span>02</span><h3>Keep it appropriate</h3><p>Don’t submit sensitive information. Research queries and article titles go to Wikimedia; requests, feedback and outputs, including suggestion requests, are recorded in Temporal. Anyone using this local app can discover and open its runs.</p></article>
             <article><span>03</span><h3>Know what persists</h3><p>Session links remain stable while their run exists, but the local Temporal dev server keeps history in memory. Restarting it deletes runs and PDF availability; missing runs return you to a new workflow. Unsubmitted drafts last only in this tab until refresh. Temporary images may disappear separately.</p></article>
-            <article><span>04</span><h3>Mind your usage</h3><p>Agents use your local Copilot credentials. A standard Quick research run makes three Copilot requests. Research with review and Test planning make three per round and one after approval. Each workflow suggestion makes one. Retries may add requests, and requests may count toward your allowance.</p></article>
+            <article><span>04</span><h3>Mind your usage</h3><p>Agents use your local Copilot credentials. In the current catalog, Quick research makes three Copilot requests; Research with review and Test planning make three per round and one after approval. Each workflow suggestion makes one. Retries may add requests, and requests may count toward your allowance.</p></article>
           </div>
           <div class="help-end"><div><p class="eyebrow">READY WHEN YOU ARE</p><h2>What will you<br><em>make next?</em></h2></div><a class="help-cta" href="/">Go to Test Factory <span aria-hidden="true">↗</span></a></div>
         </div>
